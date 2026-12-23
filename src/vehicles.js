@@ -33,6 +33,8 @@ const CARGO_COL={stål:'#9aa4ad',malm:'#7a5a40',korn:'#e2c25a',mat:'#c98b4a',var
 const tmpF={x:0,y:0},tmpP={x:0,y:0};
 const NOC={throttle:0,brake:0,steer:0,hand:false};
 const rnd=(a,b)=>a+Math.random()*(b-a);
+// racere i løp: ingen brann/kjedeeksplosjoner (P1-1)
+const raceSafe=v=>!!(v&&v.spec&&v.spec.race&&(W.raceNoExplode||W.track));VK.raceSafe=raceSafe;
 function distToRect(x,y,b){const dx=Math.max(b.x0-x,0,x-b.x1),dy=Math.max(b.y0-y,0,y-b.y1);return hyp(dx,dy)}
 function camDist(x,y){return hyp(x-W.cam.x,y-W.cam.y)}
 function playerPos(){return W.player}
@@ -128,10 +130,10 @@ function physZ(v,lv){const ra=v.air?null:rampAt(v);
    if(imp>7){hurtVeh(v,(imp-7)*3*v.dmgMul/v.spec.tough,{zone:'b',type:'crash'});W.fx.sparks(v.x,v.y,lv.x,lv.y,Math.round(6+imp))}
    if(isPlayerEnt(v)){E.shake(clamp(imp/16,.08,.5));E.vib(Math.round(clamp(imp*6,20,90)))}
    if(W.fx.dust)W.fx.dust(v.x,v.y,Math.round(3+imp*.6));
-   if(W.sfx.land)W.sfx.land(v,imp);else W.sfx.crash(v.mass*imp*.6,v.x,v.y,'metal')}}
+   if(W.sfx.land)W.sfx.land(v,imp);else W.sfx.crash(v.mass*imp*.6,v.x,v.y,'dekk')}}
  else if(v.z>0)v.z=Math.max(0,v.z-DT*3)}
 function steerLim(S,sp){return Math.min(S.steer,S.mu*GR*S.wb/Math.max(1,sp*sp)*(S.race?1.15:1.1)+(S.race?.24:.15))}
-function gearTop(S,g){return S.vmax*Math.pow(g/S.gears,.78)*1.04}
+function gearTop(S,g){return S.vmax*Math.pow(g/S.gears,S.gexp||.78)*1.04}
 VK.gearTop=gearTop;
 function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip=0;return}const S=v.spec,ct=v.ctrl||NOC;
  let thr=ct.throttle||0,brk=ct.brake||0,hand=!!ct.hand;
@@ -157,7 +159,7 @@ function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip
  const nit=!!v.nitroOn&&v.nitro>0&&alive&&v.gear>0&&!hold;
  // turbo: trykket bygger seg opp med turtall og gass (turbohull), faller raskt ved gass-slipp
  if(S.turbo){const tb=alive&&thr>.4?thr*clamp((v.rpm-.28)/.38,0,1):0;v.boost+=(tb-v.boost)*(tb>v.boost?.035:.16)}else v.boost=0;
- const pw=alive?S.P*(.28+.72*v.engine)*(S.turbo?.78+.3*v.boost:1)*(1+(nit?(S.nitroP||.5):0)):0;
+ const pw=alive?(v.powerMul||1)*(v.launchT>0?v.launchK||1:1)*S.P*(.28+.72*v.engine)*(S.turbo?.78+.3*v.boost:1)*(1+(nit?(S.nitroP||.5):0)):0;
  let Fd=0,rpm01=.12;
  if(hold){rpm01=alive?.13+.87*thr*(.92+.08*Math.sin(W.t*31)):0;if(rpm01>.97)rpm01=.9}
  else if(v.gear>0){let g=v.gear;const avx=abs(vx);
@@ -167,7 +169,7 @@ function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip
   const top=gearTop(S,g);rpm01=clamp(avx/top,0,1.06);
   if(v.wheelspin>.05||air)rpm01+=(1-rpm01)*Math.max(v.wheelspin*.85,air?driveIn*.7:0);
   if(g===1)rpm01=Math.max(rpm01,.14+.5*driveIn*(1-rpm01));
-  const vcap=S.vmax*(nit?1.16:1.02);
+  const vcap=S.vmax*(nit?(S.nitroV||1.16):1.02);
   if(vx<vcap){const Fp=pw/Math.max(avx,S.vlo)*(.82+.3*Math.sin(Math.PI*clamp(rpm01,0,1))),Fcap=m*GR*(S.tq||3)*gearTop(S,1)/top;Fd=driveIn*Math.min(Fp,Fcap)}
   else if(S.race)rpm01=Math.min(rpm01,1)+Math.sin(W.t*70)*.02;
   if(v.shiftT>0){v.shiftT-=DT;Fd*=.2}}
@@ -192,14 +194,21 @@ function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip
  const longT=m*v.ax*S.h/S.wb/2,latT=m*v.ay*S.h/S.track/2,dfz=(S.df||0)*sp*sp/4;
  const isPl=v.driver==='player',As=W.assist||{},tcs=S.tcs||(isPl&&As.antispinn===true)||(v.driver==='ai'&&S.race&&v.aiTcs!==false);
  const Cr=1.3+(S.driftC||0),Bk=S.Bk||14;
+ // drift-modus (P1-4): spilleren i drift-løp får redusert bakgrep i sladd, vinkelhold og fartshold i stedet for stabilitetshjelp
+ const dm=isPl&&S.race&&!v.wrecked&&(W.driftAssist===true||(!!W.track&&W.track.type==='drift'&&W.driftAssist!==false)),DTn=W.driftTune||{};let rgK=1,dU=0,dTgt=0;
+ if(dm){const b=v.drift,ab=abs(b),st=clamp(ct.steer||0,-1,1),inD=v.driftK>.35&&ab>.1;dU=ab>.03?-st*sgn(b):abs(st);
+  dTgt=clamp((DTn.hold!=null?DTn.hold:.34)+.42*dU+.12*thr,0,DTn.maxAng||.85);
+  const want=sp>7.5&&(hand||(!inD&&abs(st)>.5&&sp>10)||(inD&&dTgt>.16)||(ab>.16&&dU>-.2));
+  v.driftK=(v.driftK||0)+((want?1:0)-(v.driftK||0))*(want?.14:.05);rgK=1-(DTn.grip!=null?DTn.grip:.4)*v.driftK-(hand?.12:0);v.driftOn=v.driftK>.35&&ab>.1}
+ else{v.driftK=0;v.driftOn=false}
  const px=B.getPosition().x,py=B.getPosition().y;let slipMax=0,spin=0;
  for(let i=0;i<4;i++){const front=i<2,lx=front?S.wbF:-S.wbR,side=(i&1)?1:-1,ly=side*tr2;
   const d=front?v.delta:0,cd=cos(d),sd=sin(d);
   const wvx=vx-w*ly,wvy=vy+w*lx,u=wvx*cd+wvy*sd,q=-wvx*sd+wvy*cd;
   let Fz=m*GR*(front?S.wF:1-S.wF)/2+(front?-longT:longT)-side*latT+dfz;Fz=Math.max(Fz,m*GR*.04);
-  const off=v.wheelOff[i],flat=v.flat[i],mu=muBase*(off?.5:flat?.55:1)*(front?1:S.rg),Fmax=mu*Fz;
+  const off=v.wheelOff[i],flat=v.flat[i],mu=muBase*(off?.5:flat?.55:1)*(front?1:S.rg*rgK),Fmax=mu*Fz;
   let Fx=0,Fy=0,slip=0;
-  const locked=(hand&&!front)||v.wrecked||off;
+  const locked=(hand&&!front&&!dm)||v.wrecked||off;
   if(locked){const vs=hyp(u,q);
    if(vs>.3){const f=Fmax*(v.wrecked&&!off?.42:(S.hbMu||.78))/vs;Fx=-u*f;Fy=-q*f;slip=Math.min(1,vs/5)}
    else{Fx=clamp(-u*mS/DT*.5,-Fmax,Fmax);Fy=clamp(-q*mS/DT*.5,-Fmax,Fmax)}}
@@ -222,7 +231,15 @@ function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip
  // humpete underlag (krater, ruinhaug)
  if(v.surfBump>0&&sp>1.5&&Math.random()<.22){const J=m*v.surfBump*clamp(sp/15,.25,1)*.22;tmpF.x=rnd(-1,1)*J;tmpF.y=rnd(-1,1)*J;B.applyLinearImpulse(tmpF,B.getWorldPoint(PL.Vec2(rnd(-1,1),rnd(-.5,.5))),true);if(v.driver==='player'&&Math.random()<.35)E.shake(.035*v.surfBump)}
  // stabilitetshjelp (spiller): demper overdreven giring når håndbrekket ikke brukes. Racerbiler med drift-anlegg tillater mer sladd under gass.
- if(isPl&&!v.wrecked&&As.stabilitet!==false){if(hand)v.handT=0;else v.handT=(v.handT||0)+DT;
+ if(dm){const b=v.drift,ab=abs(b),va=Math.atan2(lv.y,lv.x),wv=v._pva!=null?E.angDiff(v._pva,va)/DT:0;v._pva=va;
+  v.driftAng=(v.driftAng||0)+(ab-(v.driftAng||0))*.2;
+  if(v.driftK>.2&&sp>5&&ab>.04){const sg=sgn(b),wdes=wv-(DTn.kb||3.2)*(dTgt*sg-b),tq=clamp((wdes-w)*(DTn.kw||7),-9,9)*B.getInertia()*v.driftK;B.applyTorque(tq,false);
+   // carving: fartsvektoren følger bilens rotasjon litt (sladden går rundt svingen i stedet for rett ut)
+   {const kc=(DTn.carve!=null?DTn.carve:.55)*v.driftK,lat=clamp(kc*(w-wv),-GR*.7/sp,GR*.7/sp)*m;tmpF.x=-lv.y*lat;tmpF.y=lv.x*lat;B.applyForceToCenter(tmpF,false)}
+   // fartshold: drivkraft langs fartsretningen så sladden ikke dør (arkade)
+   const push=(DTn.push!=null?DTn.push:4.2)*(1-.6*S.drive[1])*m*thr*v.driftK*clamp(ab/.25,0,1)*clamp(1-sp/(S.vmax*.7),0,1);if(push>0){tmpF.x=lv.x/sp*push;tmpF.y=lv.y/sp*push;B.applyForceToCenter(tmpF,false)}}}
+ else{v._pva=null;v.driftAng=(v.driftAng||0)*.8}
+ if(isPl&&!v.wrecked&&As.stabilitet!==false&&!dm){if(hand)v.handT=0;else v.handT=(v.handT||0)+DT;
   if(v.handT>.8&&sp>4&&v.gear>0){let wt=vx*Math.tan(v.delta)/S.wb;const wl=S.mu*GR/sp*1.05;wt=clamp(wt,-wl,wl);const ex=w-wt,th=.22+(S.race?(S.drift||0)*.9*thr:0);if(abs(ex)>th){B.applyTorque(-sgn(ex)*Math.min(abs(ex)-th,1.5)*B.getInertia()*(S.race?5.5:7),false)}}}
 }
 
@@ -237,11 +254,12 @@ function tearWheel(v,i){if(v.wheelOff[i])return;v.wheelOff[i]=true;v.flat[i]=tru
  spawnDebris(p.x,p.y,v.a,.68,.68,'#141414',{vx:v.lastV.x*.7-sin(v.a)*sd*rnd(2,5),vy:v.lastV.y*.7+cos(v.a)*sd*rnd(2,5),w:rnd(-12,12),mat:'metal',part:'wheel',flat:true,ld:.9});
  W.fx.sparks(p.x,p.y,0,0,12);if(W.sfx.play){W.sfx.play('clank',p.x,p.y);W.sfx.play('pop',p.x,p.y)}if(i<2)v.steerBias=clamp(v.steerBias+(i&1?-1:1)*.08,-.18,.18)}
 VK.tearWheel=(v,i)=>tearWheel(v,i);
-function hurtVeh(v,amount,info){if(v.wrecked||amount<=0)return;v.hp-=amount;
+function hurtVeh(v,amount,info){if(v.wrecked||amount<=0)return;if(v.invulnT>0)return;const rs=raceSafe(v);
+ if(rs&&(info.type==='explosion'||info.type==='fire'))amount=Math.min(amount,Math.max(0,v.hp-v.maxHp*.25));if(amount<=0)return;v.hp-=amount;
  const z=info.zone;if(z){v.zone[z]=Math.min(1,v.zone[z]+amount/v.maxHp*1.6)}
  v.engine=clamp(v.engine-amount/v.maxHp*(z==='f'?1.25:info.type==='explosion'||info.type==='fire'?.9:.35),0,1);if(v.spec.race&&v.hp>0)v.engine=Math.max(v.engine,.35);
- if(info.type==='explosion'&&amount>12){for(let i=0;i<4;i++)if(Math.random()<.4)v.flat[i]=true;breakLights(v,-1)}
- if(v.hp<=0){v.hp=0;v.engine=0;if(!v.burning)igniteVeh(v,info.type==='explosion'?rnd(.6,1.6):rnd(4,7))}
+ if(info.type==='explosion'&&amount>12){if(!rs)for(let i=0;i<4;i++)if(Math.random()<.4)v.flat[i]=true;breakLights(v,-1)}
+ if(v.hp<=0){v.hp=0;v.engine=0;if(!v.burning)igniteVeh(v,rs?rnd(1.2,1.8):info.type==='explosion'?rnd(.6,1.6):rnd(4,7),true)}
  else if(v.engine<.08&&!v.burning&&!v.spec.race&&Math.random()<.5)igniteVeh(v,rnd(7,11))}
 function breakLights(v,which){ // which: 0 FL,1 FR,2 BL,3 BR, -1 alle, 'f'/'b'
  const list=which===-1?[0,1,2,3]:which==='f'?[0,1]:which==='b'?[2,3]:[which];let any=false;
@@ -286,7 +304,20 @@ function vehImpact(v,other,info,dir){ // dir: +1 hvis v er a
   if(v.spec.explosive&&dv>19&&!v.burning)igniteVeh(v,rnd(.3,.9));
   if(v.ai){v.ai.shockT=Math.max(v.ai.shockT||0,dv>4?rnd(1.6,3.2):.8);v.ai.hornWant=true}}
 }
-function matOf(e){if(!e)return 'concrete';if(e.kind==='building')return e.T&&e.T.weak?'wood':'concrete';if(e.kind==='car')return 'metal';if(e.kind==='person'||e.kind==='animal')return 'flesh';if(e.mat)return e.mat;return 'metal'}
+// krasjmateriale til lyden (P2): navn som LYD kjenner (bil, betong, dekk, gjerde, kjegle, glass, tre, metal, mur, soft)
+const MATNO={concrete:'betong',stone:'betong',rubber:'dekk',plastic:'plast',wood:'tre',glass:'glass',metal:'metal',steel:'metal',flesh:'soft'};
+function matOf(e){if(!e)return 'betong';const k=e.kind;
+ if(k==='car')return 'bil';
+ if(k==='barrier')return e.bk||(e.type==='kjegle'?'kjegle':e.type==='dekk'?'dekk':MATNO[e.mat]||'betong');
+ if(k==='raceprop')return e.type==='kjegle'?'kjegle':e.type==='dekk'?'dekk':e.type==='betong'?'betong':e.type==='hoy'?'soft':'metal';
+ if(k==='building')return e.T&&e.T.weak?'tre':e.round||e.type==='tank'?'metal':'betong';
+ if(k==='prop')return e.type==='gjerde'?'gjerde':e.type==='soppel'?'plast':MATNO[e.mat]||'metal';
+ if(k==='wall'||k==='wallblk')return 'mur';
+ if(k==='rail'||k==='railblk')return 'gjerde';
+ if(k==='rubble')return 'betong';
+ if(k==='person'||k==='animal')return 'soft';
+ return MATNO[e.mat]||'metal'}
+VK.matOf=matOf;
 
 function onContact(info){if(info.sensor)return;const A=info.a,B=info.b;const va=A&&A.kind==='car'?A:null,vb=B&&B.kind==='car'?B:null;
  if(!va&&!vb){propContact(info);return}
@@ -294,7 +325,7 @@ function onContact(info){if(info.sensor)return;const A=info.a,B=info.b;const va=
  const imp=info.imp,mv=Math.min(va?va.mass:1e9,vb?vb.mass:1e9),dv=imp/mv;
  // lyd + rist + hendelse (én gang per kontakt)
  if(dv>1.4){const key=(va?va.id:0)+'_'+(vb?vb.id:0)+'_'+(A&&A.id!=null?A.id:'')+(B&&B.id!=null?B.id:'');const last=VK.sndT[key]||0;
-  if(W.t-last>.14){VK.sndT[key]=W.t;const other=va?B:A;W.sfx.crash(imp,info.x,info.y,matOf(other&&other.kind==='car'?other:(va&&vb?vb:other)));
+  if(W.t-last>.14){VK.sndT[key]=W.t;const other=va?B:A;W.sfx.crash(imp,info.x,info.y,va&&vb?'bil':matOf(other));
    const plInv=isPlayerEnt(va)||isPlayerEnt(vb)||isPlayerEnt(A)||isPlayerEnt(B);
    if(plInv){E.shake(clamp(dv/22,.08,.65));if(dv>9){E.stop(Math.min(.09,dv*.004));E.vib(Math.min(120,dv*6))}}
    else{const d=hyp(info.x-W.player.x,info.y-W.player.y);if(d<30&&dv>6)E.shake(clamp(dv/60*(1-d/30),0,.25))}
@@ -309,7 +340,7 @@ function onContact(info){if(info.sensor)return;const A=info.a,B=info.b;const va=
 function propContact(info){const A=info.a,B=info.b;if(A&&A.kind==='prop')propHit(A,info,null);if(B&&B.kind==='prop')propHit(B,info,null)}
 
 /* ---------------- brann i kjøretøy, eksplosjon, vrak ---------------- */
-function igniteVeh(v,fuse){if(v.wrecked){if(!v.burning){v.burning=true;v.burnT=0;v.fuse=1e9;v.wreckFire=rnd(12,25)}return}
+function igniteVeh(v,fuse,own){if(raceSafe(v)&&!own)return;if(v.wrecked){if(!v.burning){v.burning=true;v.burnT=0;v.fuse=1e9;v.wreckFire=rnd(12,25)}return}
  if(v.burning){v.fuse=Math.min(v.fuse,v.burnT+fuse);return}
  v.burning=true;v.burnT=0;v.fuse=fuse*(v.spec.explosive?.7:1);
  W.event('fire',v.x,v.y,25,{ent:v});
@@ -323,7 +354,7 @@ function explodeVeh(v){if(v.wrecked)return;v.wrecked=true;v.burning=true;v.burnT
  if(v.driver&&v.driver!=='player'&&typeof v.driver==='object'&&v.driver.hurt){try{v.driver.hurt(60,{type:'explosion'})}catch(e){}}
  if(v.driver!=='player')v.driver=null;
  if(v.body)v.body.applyLinearImpulse(PL.Vec2(rnd(-1,1)*v.mass*1.5,rnd(-1,1)*v.mass*1.5),v.body.getWorldPoint(PL.Vec2(rnd(-1,1),rnd(-.5,.5))),true);
- W.explode(v.x,v.y,v.spec.boom*(v.cargo&&v.cargo.item==='drivstoff'?1.3:1),v);
+ W.explode(v.x,v.y,raceSafe(v)?.6:v.spec.boom*(v.cargo&&v.cargo.item==='drivstoff'?1.3:1),v);
  if(v.spec.explosive||(v.cargo&&v.cargo.item==='drivstoff')){for(let i=0;i<3;i++)W.ignite({x:v.x+rnd(-6,6),y:v.y+rnd(-6,6)},1.4)}
  W.event('wrecked',v.x,v.y,40,{veh:v});
  if(wasPl&&!v.spec.race){W.playerDown&&W.playerDown('eksplosjon')}}
@@ -587,7 +618,7 @@ function breakStatic(r,h){const D=r.D;h=h||{x:r.x,y:r.y,vx:rnd(-4,4),vy:rnd(-4,4
  const car=h.other&&h.other.kind==='car'?h.other:null;
  if(car){const dv=h.vn*D.loss*1.6;vehImpact(car,r,{imp:dv*car.mass,timp:0,x:h.x,y:h.y,rvx:h.vx,rvy:h.vy,nx:0,ny:0},1);
   if(isPlayerEnt(car)){E.shake(clamp(.12+D.loss*.6,0,.4));if(D.loss>.2)E.stop(.04)}}
- W.sfx.crash(h.m*h.vn*.35,h.x,h.y,D.mat);W.event('crash',h.x,h.y,14,{imp:h.m*h.vn,ent:car,other:r});
+ W.sfx.crash(h.m*h.vn*.35,h.x,h.y,r.type==='gjerde'?'gjerde':MATNO[D.mat]||'metal');W.event('crash',h.x,h.y,14,{imp:h.m*h.vn,ent:car,other:r});
  const sp=hyp(h.vx,h.vy)||1,ux=h.vx/sp,uy=h.vy/sp;
  if(r.body){try{W.pl.destroyBody(r.body)}catch(e){}r.body=null}
  if(r.type==='lykt'||r.type==='signal'||r.type==='tre'||r.type==='skilt'){
@@ -656,7 +687,7 @@ function debrisUpdate(){const P=W.player;for(let i=VK.debris.length-1;i>=0;i--){
 function mkFlame(x,y,size){let f=null;try{f=W.fx.fire(x,y,size)}catch(e){f=null}if(!f){f={x,y,size,alive:true,fb:true};VK.flames.push(f)}return f}
 function killFlame(f){if(f)f.alive=false}
 W.ignite=function(t,size){size=size||1;if(!t)return null;
- if(t.kind==='car'){igniteVeh(t,rnd(5,9));return t}
+ if(t.kind==='car'){if(raceSafe(t))return null;igniteVeh(t,rnd(5,9));return t}
  if(t.kind==='prop'){if(!t.flammable&&!t.explosive)return null;if(t.state==='gone')return null;if(!t.burning){t.burning=Math.max(.3,size*.6);t.burnT=0;W.event('fire',t.x,t.y,15,{ent:t})}if(t.explosive&&!t.boomT)t.boomT=rnd(1.4,3.2);return t}
  if(t.kind==='building'){if(t.ruined&&t.hp<=0&&!t.burning)return null;const was=t.burning;t.burning=Math.max(t.burning||0,Math.min(1,.12*size));if(!was){t.fireT=0;if(VK.bfire.indexOf(t)<0)VK.bfire.push(t);W.event('fire',t.x,t.y,40,{ent:t})}return t}
  if(t.kind==='person'||t.kind==='animal'){if(t.hurt)try{t.hurt(8*size,{type:'fire',x:t.x,y:t.y})}catch(e){}return t}
@@ -696,7 +727,7 @@ function fireUpdate(dt){
   for(const b of VK.bfire)if(b.burning>.35){for(const o of W.buildingsNear(b.x,b.y,Math.max(b.w,b.h)/2+7)){if(o===b||o.burning||(o.ruined&&o.hp<=0))continue;const gap=Math.max(0,Math.max(o.x0-b.x1,b.x0-o.x1),Math.max(o.y0-b.y1,b.y0-o.y1));if(gap<6&&Math.random()<.012*b.burning*(o.T.weak?3:1))W.ignite(o,1)}}
   for(const [x,y,s,me] of src){const R=1.8+s;
    for(const e of W.near(x,y,R+3,['car','prop','person','animal'])){if(e===me)continue;const d=hyp(e.x-x,e.y-y);
-    if(e.kind==='car'){if(!e.burning&&d<R+e.len*.3&&Math.random()<.05*s)igniteVeh(e,rnd(7,12))}
+    if(e.kind==='car'){if(!e.burning&&!raceSafe(e)&&d<R+e.len*.3&&Math.random()<.05*s)igniteVeh(e,rnd(7,12))}
     else if(e.kind==='prop'){if(!e.burning&&(e.flammable||e.explosive)&&d<R&&Math.random()<.18*s)W.ignite(e,.8)}
     else if(d<1.3&&e.hurt&&!e.injured&&Math.random()<.5){try{e.hurt(4,{type:'fire',x,y})}catch(er){}}}
    for(const b of W.buildingsNear(x,y,R+2)){if(b.burning)continue;if(distToRect(x,y,b)<1.2+s*.6&&Math.random()<.04*s*(b.T.weak?3:1))W.ignite(b,1)}}}}
@@ -710,11 +741,12 @@ W.explode=function(x,y,power,src){power=power||1;if(W.pl.isLocked()){VK.boomQ.pu
  const seen=new Set(),bodies=[];W.pl.queryAABB({lowerBound:PL.Vec2(x-R,y-R),upperBound:PL.Vec2(x+R,y+R)},f=>{const b=f.getBody();if(!seen.has(b)){seen.add(b);bodies.push(b)}return true});
  for(const b of bodies){const e=b.getUserData();if(!e||e.kind==='building')continue;const p=b.getPosition();let dx=p.x-x,dy=p.y-y,d=hyp(dx,dy);if(d>R)continue;if(d<.3){const a=Math.random()*TAU;dx=cos(a);dy=sin(a);d=.3}
   let f=Math.pow(1-d/R,1.3);let blocked=false;W.pl.rayCast(PL.Vec2(x,y),p,(fx,pt,nm,fr)=>{const u=fx.getBody().getUserData();if(u&&u.kind==='building'){blocked=true;return 0}return -1});if(blocked)f*=.28;
-  if(b.isDynamic()){const m=b.getMass(),J=power*f*6500*Math.pow(m/1350,.55);const off=e.kind==='car'?rnd(-.8,.8):0;
+  const rsE=e.kind==='car'&&raceSafe(e);if(rsE&&e.invulnT>0)continue;
+  if(b.isDynamic()){const m=b.getMass(),J=power*f*6500*Math.pow(m/1350,.55)*(rsE?.45:1);const off=e.kind==='car'?rnd(-.8,.8):0;
    b.applyLinearImpulse(PL.Vec2(dx/d*J,dy/d*J),b.getWorldPoint(PL.Vec2(off,rnd(-.3,.3))),true);b.applyAngularImpulse(rnd(-1,1)*J*.15*(e.kind==='car'?e.len*.3:.2),true)}
   if(e.kind==='car'&&e!==src){const loc=wl(e,x,y);e.hurt(power*f*95,{type:'explosion',zone:zoneOf(e,loc.x,loc.y)});addDent(e,loc.x*.6,loc.y*.6,power*f*18,-loc.x,-loc.y);
-   if(e.glass&&f>.25){const g=e.glass;for(const k in g)if(f>.45||Math.random()<f)g[k]=2;W.fx.glass(e.x,e.y,10)}if(f>.55&&power>=1.2&&e.len<7&&Math.random()<.5*f)tearWheel(e,(Math.random()*4)|0);
-   if(f>.25&&power>=1&&Math.random()<.4*f*power)igniteVeh(e,rnd(2,6));if(f>.2)breakLights(e,zoneOf(e,loc.x,loc.y)==='b'?'b':'f')}
+   if(e.glass&&f>.25){const g=e.glass;for(const k in g)if(f>.45||Math.random()<f)g[k]=2;W.fx.glass(e.x,e.y,10)}if(!rsE&&f>.55&&power>=1.2&&e.len<7&&Math.random()<.5*f)tearWheel(e,(Math.random()*4)|0);
+   if(!rsE&&f>.25&&power>=1&&Math.random()<.4*f*power)igniteVeh(e,rnd(2,6));if(f>.2)breakLights(e,zoneOf(e,loc.x,loc.y)==='b'?'b':'f')}
   else if(e.kind==='person'||e.kind==='animal'){if(e.hurt)try{e.hurt(power*f*110,{type:'explosion',x,y})}catch(er){}}
   else if(e.kind==='prop'&&e!==src){if(e.explosive&&f>.15&&!e.boomT&&e.state!=='gone')e.boomT=rnd(.12,.45);else if(e.D.brkImp&&f>.35)shatterProp(e,{rvx:-dx,rvy:-dy});if(e.flammable&&f>.4&&Math.random()<.5)W.ignite(e,.8)}}
  // statiske rekvisitter
@@ -729,7 +761,7 @@ W.explode=function(x,y,power,src){power=power||1;if(W.pl.isLocked()){VK.boomQ.pu
  // juice
  const dc=Math.min(camDist(x,y),hyp(x-W.player.x,y-W.player.y)),k=clamp(1-dc/(R*4.5),0,1);
  if(k>0&&!VK.hasFx){E.shake(Math.min(.9,k*power*.4));E.flash('#ffe6c0',Math.min(.5,k*power*.22));if(k>.55)E.stop(Math.min(.12,.04*power));E.vib(Math.round(40*k*power))}
- if(power>=.9)W.ignite({x,y},Math.min(2,power*.7))};
+ if(power>=.9&&!W.raceNoExplode)W.ignite({x,y},Math.min(2,power*.7))};
 function boomQUpdate(dt){if(!VK.boomQ.length)return;const Q=VK.boomQ;VK.boomQ=[];for(const b of Q){if(b.deb){spawnDebris.apply(null,b.deb);continue}
  if(b.bld){if(b.bld.body){try{W.pl.destroyBody(b.bld.body)}catch(e){}b.bld.body=null}continue}
  b.t-=dt;if(b.t>0){VK.boomQ.push(b);continue}W.explode(b.x,b.y,b.p,b.src)}}
@@ -1077,7 +1109,7 @@ function vehFrame(v,dt,night){if(!v.body||v._dead)return;
   if(!v.flame||v.flame.alive===false)v.flame=mkFlame(p.x,p.y,sz);v.flame.x=p.x;v.flame.y=p.y;v.flame.size=sz;
   if(vis&&Math.random()<dt*5)W.fx.smoke(p.x,p.y,sz,'#202020');
   if(!v.wrecked){v.hp=Math.max(0,v.hp-dt*2.2);v.engine=Math.max(0,v.engine-dt*.03);if(v.burnT>=v.fuse)explodeVeh(v)}
-  else{v.wreckFire-=dt;if(!v.secBoom&&!v.inWater&&v.wreckFire>3&&Math.random()<dt*.07){v.secBoom=true;W.explode(v.x+rnd(-.5,.5),v.y+rnd(-.5,.5),.8,v);v.wreckFire+=8;W.fx.debris(v.x,v.y,'#2a2522',8,.3)}if(v.wreckFire<=0){v.burning=false}}}
+  else{v.wreckFire-=dt;if(!v.secBoom&&!v.inWater&&!raceSafe(v)&&v.wreckFire>3&&Math.random()<dt*.07){v.secBoom=true;W.explode(v.x+rnd(-.5,.5),v.y+rnd(-.5,.5),.8,v);v.wreckFire+=8;W.fx.debris(v.x,v.y,'#2a2522',8,.3)}if(v.wreckFire<=0){v.burning=false}}}
  else if(v.flame){killFlame(v.flame);v.flame=null}
  if(v.wrecked&&!v.burning&&vis&&Math.random()<dt*1.2){W.fx.smoke(v.x,v.y,.6,'#555')}
  // dekkspor og hvin

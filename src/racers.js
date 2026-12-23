@@ -12,7 +12,7 @@ W.RC=RC;W.racers=[];
 // P = effekt ved hjul (W), vmax (m/s), mu = dekkgrep, drive = [andel foran, bak], driftC = hvor lett bakenden slipper (0..0,5), tq = maks trekkraft i 1. gir (g)
 W.CARS=[
  {id:'spire',navn:'Spire GTi',klasse:'Hot hatch',pris:0,motor:'i4turbo',beskr:'Kvikk forhjulstrekker. Lett å kjøre, griper som en terrier.',
-  len:4.1,wid:1.8,mass:1180,P:168e3,vmax:60,mu:1.15,drive:[1,0],driftC:0,tq:.95,turbo:true,gears:6,redline:7000,steer:.62,h:.5,wbF:1.3,wbR:1.22,rg:1.0,brake:1.1,hp:110,tough:1.5,df:0,
+  len:4.1,wid:1.8,mass:1180,P:195e3,vmax:60,mu:1.15,drive:[1,0],driftC:0,tq:1.08,turbo:true,gears:6,redline:7000,steer:.62,h:.5,wbF:1.08,wbR:1.44,rg:1.0,brake:1.1,hp:110,tough:1.5,df:0,
   form:'hatch',farger:['#e8402a','#f2f2f2','#2f6fe0','#ffcf2a','#1d1d1f'],look:{stripe:'dobbel',col2:'#ffffff',spoiler:'lav',lamp:'firkant',tail:'firkant'},exhaust:[{x:-2.05,y:.45}]},
  {id:'bolt',navn:'Bolt Rallye R4',klasse:'Rallybil',pris:18000,motor:'boxer',beskr:'Firehjulstrekk og boxermotor. Elsker grus, sladd og hopp.',
   len:4.3,wid:1.85,mass:1290,P:225e3,vmax:62,mu:1.17,drive:[.45,.55],driftC:.14,tq:1.15,turbo:true,gears:6,redline:7600,steer:.62,h:.52,wbF:1.32,wbR:1.3,rg:1.02,brake:1.12,hp:130,tough:1.8,df:.15,loose:1.12,
@@ -33,7 +33,7 @@ W.CARS=[
   len:4.55,wid:2.04,mass:1430,P:530e3,vmax:89,mu:1.27,drive:[.32,.68],driftC:.08,tq:1.2,turbo:false,gears:7,redline:8800,steer:.58,h:.4,wbF:1.38,wbR:1.32,rg:1.0,brake:1.3,hp:130,tough:1.8,df:1.0,stance:.04,tireW:.36,
   form:'super',farger:['#ff6a00','#e0001b','#f5f5f5','#0c0c0e','#8fe000'],look:{stripe:'bred',col2:'#111111',spoiler:'vinge',wingCol:'#151515',lamp:'smal',tail:'bar',vents:true},exhaust:[{x:-2.3,y:-.18},{x:-2.3,y:.18}]},
  {id:'trofast',navn:'Gamle Trofast',klasse:'Gammel pickup',pris:6000,motor:'diesel',beskr:'Rusten diesel-pickup med lasteplan. Treg, tung og nesten umulig å knuse.',
-  len:5.3,wid:2.0,mass:2150,P:140e3,vmax:46,mu:.97,drive:[0,1],driftC:.25,tq:.72,turbo:true,gears:5,redline:4400,idle:650,steer:.58,h:.75,wbF:1.7,wbR:1.6,rg:1.0,brake:.9,hp:220,tough:3.2,df:0,tireW:.34,
+  len:5.3,wid:2.0,mass:2150,P:125e3,vmax:46,mu:.97,drive:[0,1],driftC:.25,tq:.66,turbo:true,gears:5,redline:4400,idle:650,steer:.58,h:.75,wbF:1.7,wbR:1.6,rg:1.0,brake:.9,hp:220,tough:3.2,df:0,tireW:.34,
   form:'pickup',farger:['#7a8f5a','#a3442f','#5a6f8a','#c8b27a','#e0ddd2'],look:{stripe:'ingen',spoiler:'ingen',lamp:'rund',tail:'firkant'},exhaust:[{x:-2.62,y:.7}]}];
 W.CAR={};for(const c of W.CARS)W.CAR[c.id]=c;
 
@@ -48,6 +48,8 @@ W.UPGRADES={
 const UPK=Object.keys(W.UPGRADES);
 function lvl(up,k){return clamp(Math.round((up&&up[k])||0),0,3)}
 
+/* fartsskala (runde 4, «mer fart»): alle racere raskere, kortere giring, mindre luftmotstand, mer grep og sterkere nitro */
+W.SPEEDK=Object.assign({v:1.42,P:1.75,tq:1.3,mu:1.28,dfA:.0012,gexp:.9,nitro:1.45,nitroV:1.22,regen:2.2},W.SPEEDK||{});
 W.carSpec=function(carId,up){const C=W.CAR[carId]||W.CARS[0],m=lvl(up,'motor'),t=lvl(up,'turbo'),n=lvl(up,'nitro'),d=lvl(up,'dekk'),f=lvl(up,'fjaering'),w=lvl(up,'vekt');
  const S={n:C.navn,type:'racer',race:true,style:'race',form:C.form,look:C.look,carId:C.id,engineType:C.motor,
   len:C.len,wid:C.wid,mass:C.mass*(1-.05*w),P:C.P*(1+.085*m)*(1+(C.turbo?.065:.055)*t),vmax:C.vmax*(1+.022*m+.012*t),mu:C.mu*(1+.04*d),
@@ -55,9 +57,10 @@ W.carSpec=function(carId,up){const C=W.CAR[carId]||W.CARS[0],m=lvl(up,'motor'),t
   boom:1.4,shift:C.motor==='diesel'?.22:.1-.012*f,tcs:false,cols:C.farger,turbo:C.turbo||t>0,driftC:C.driftC,drift:clamp(C.driftC*2.2,0,1),tq:C.tq*(1+.04*m+.04*t)*(1+.03*w),
   Bk:14+f*1.2+d*.6,df:(C.df||0)*(1+.15*f),redline:C.redline,idle:C.idle||900,nitroP:.42+.13*n,nitroDrain:1/(2.8+n*.9),exhaust:C.exhaust,
   tireW:(C.tireW||.3)+d*.012,tireL:.72,stance:(C.stance||0)+f*.01,hbMu:C.hbMu||.78,rim:'#aab0b6',loose:C.loose||1};
+ {const K=W.SPEEDK;S.vmax*=K.v;S.P*=K.P;S.tq*=K.tq;S.mu*=K.mu;S.df+=S.mass*K.dfA;S.gexp=K.gexp;S.nitroP*=K.nitro;S.nitroV=K.nitroV;S.shift*=.7;S.Bk*=1.05}
  S.wb=S.wbF+S.wbR;S.wF=S.wbR/S.wb;S.rg=(C.rg||1)*(1+.005*f);S.track=S.wid*.86;S.kDrag=S.P*.88/Math.pow(S.vmax,3);S.vlo=Math.max(2.2,S.vmax*.085);S.rr=.012;
  S.inertia=S.mass*(S.len*S.len+S.wid*S.wid)/12*1.05;return S};
-W.carStats=function(carId,up){const S=W.carSpec(carId,up),pw=S.P/S.mass;
+W.carStats=function(carId,up){const K=W.SPEEDK,S0=W.carSpec(carId,up),S=Object.assign({},S0,{P:S0.P/K.P,vmax:S0.vmax/K.v,mu:S0.mu/K.mu,df:S0.df-S0.mass*K.dfA,tq:S0.tq/K.tq}),pw=S.P/S.mass;
  return{kraft:clamp(S.P/60e3,0,10),vekt:clamp((2300-S.mass)/120,0,10),grep:clamp((S.mu-.9)/.045+S.df*.8,0,10),toppfart:clamp((S.vmax-40)/5.2,0,10),akselerasjon:clamp(pw/42+S.tq*2,0,10),drift:clamp(S.driftC*20+(S.drive[0]<.2?1:0),0,10)}};
 W.upgradeCost=(k,lv)=>W.UPGRADES[k]&&W.UPGRADES[k].nivaaer[lv]?W.UPGRADES[k].nivaaer[lv].pris:0;
 
@@ -101,8 +104,8 @@ W.prepRaceLine=prepLine;
 function lineFor(pts){if(!pts)return null;let L=RC.lineCache.get(pts);if(L===undefined){try{L=prepLine(pts)}catch(e){console.error(e);L=null}RC.lineCache.set(pts,L)}return L}
 function curLine(){return W.track&&W.track.line?lineFor(W.track.line):null}
 // fartsprofil for en bil (maks fart i hvert punkt, med bremsing bakover)
-function profFor(L,S){const key=(S.mu*S.loose).toFixed(3)+'_'+(S.df||0).toFixed(2)+'_'+S.mass.toFixed(0);let p=L.prof[key];if(p)return p;const N=L.N;p=new Float32Array(N);
- const mu=S.mu*.9,dfm=(S.df||0)/S.mass,ab=mu*GR*.72;
+function profFor(L,S){const key=(S.mu).toFixed(3)+'_'+(S.df||0).toFixed(2)+'_'+S.mass.toFixed(0);let p=L.prof[key];if(p)return p;const N=L.N;p=new Float32Array(N);
+ const mu=S.mu*(W.aiGrip||1),dfm=(S.df||0)/S.mass,ab=mu*GR*.78;
  for(let i=0;i<N;i++){const kk=abs(L.k[i]),den=Math.max(1e-4,kk-mu*dfm*.5);p[i]=Math.min(S.vmax*1.05,Math.sqrt(mu*GR/den))}
  const passes=L.closed?2:1;for(let r=0;r<passes;r++)for(let j=N-2+(L.closed?1:0);j>=0;j--){const i=j%N,nx2=(i+1)%N;if(!L.closed&&i===N-1)continue;const lim=Math.sqrt(p[nx2]*p[nx2]+2*ab*DS);if(lim<p[i])p[i]=lim}
  L.prof[key]=p;return p}
@@ -132,12 +135,29 @@ W.spawnRacer=function(carId,x,y,a,o){o=o||{};if(!W.spawnVehicle)return null;cons
 function repairVeh(v){const S=v.spec;v.hp=v.maxHp=S.hp;v.engine=1;v.dents=[];v.zone={f:0,b:0,l:0,r:0};v.glass={f:0,b:0,l:0,r:0};v.flat=[false,false,false,false];v.wheelOff=[false,false,false,false];
  v.parts={bf:true,bb:true,hood:true,dl:true,dr:true,trunk:true};v.lightsOk=[true,true,true,true];v.steerBias=0;v.burning=false;v.burnT=0;v.fuse=0;v.wrecked=false;v.wreckFire=0;v.secBoom=false;
  if(v.flame){v.flame.alive=false;v.flame=null}if(W.VK&&W.VK.buildRaceOutline)W.VK.buildRaceOutline(v)}
-W.resetRacer=function(v,x,y,a,full){if(!v||!v.body)return;if(v.inWater||v.sunk){v.inWater=false;v.sunk=false;v.sinkT=0;v.wrecked=false;v.hp=Math.max(v.hp,v.maxHp*.5);try{v.body.setLinearDamping(0);v.body.setAngularDamping(.05)}catch(e){}full=full||v.hp<=0}if(full||v.wrecked)repairVeh(v);v.body.setPosition(PL.Vec2(x,y));v.body.setAngle(a);v.body.setLinearVelocity(PL.Vec2(0,0));v.body.setAngularVelocity(0);v.body.setAwake(true);
- v.x=x;v.y=y;v.a=a;v.z=0;v.vz=0;v.air=false;v.onRamp=false;v.gear=1;v.delta=0;v.pvx=0;v.pvy=0;v.ax=0;v.ay=0;if(v.driver==null)v.driver=v.racer&&v.racer.player?'player':'ai';
- if(v.racer){const R=v.racer;R.stuckT=0;R.revT=0;R.stuckN=0;R.offT=0;R.lat=0;R.latT=0;R.relocate=true;setGhost(v,2)}
- v.engine=Math.max(v.engine,.6);v.steerBias*=.3;for(let i=0;i<4;i++){v.flat[i]=false;v.wheelOff[i]=false}
- W.event('respawn',x,y,10,{veh:v})};
-function setGhost(v,t){if(!v.body)return;v.ghostT=t;const f=v.body.getFixtureList();if(f)f.setFilterData({categoryBits:W.CAT.CAR,maskBits:0xffff&~W.CAT.CAR,groupIndex:0})}
+/* trygt tilbakestillingspunkt (P1-1): aldri i brann, ved vrak/eksplosiver/tanker, i vann, i bygninger eller oppå andre biler */
+function dangerAt(x,y,v){const K=W.VK;let d=0;
+ if(K){for(const f of K.fires){const r=hyp(f.x-x,f.y-y);if(r<f.size+7)d+=10}
+  for(const p of K.props){if(p.state==='gone')continue;const r=hyp(p.x-x,p.y-y);if(r>16)continue;if(p.boomT>0&&r<15)d+=12;if(p.burning&&r<7)d+=8;if(p.explosive&&r<9)d+=6}}
+ for(const o of W.vehicles){if(o===v||o._dead)continue;const r=hyp(o.x-x,o.y-y);if(r>12)continue;if((o.burning||o.wrecked)&&r<10)d+=10;else if(r<6.5)d+=5+(6.5-r)}
+ if(W.buildingsNear)for(const b of W.buildingsNear(x,y,14)){const r=hyp(Math.max(b.x0-x,0,x-b.x1),Math.max(b.y0-y,0,y-b.y1));if(r<1.8)d+=20;if(b.burning>0&&r<8)d+=8;if(b.type==='tank'&&!b.blown&&r<10)d+=6}
+ if(W.groundAt){try{if(W.groundAt(x,y)==='water')d+=20}catch(e){}}
+ for(const e of W.events||[]){if(e.type==='explosion'&&hyp(e.x-x,e.y-y)<15&&W.t-(e.t!=null?e.t:W.t)<2.5)d+=6}
+ return d}
+function safeSpot(v,x,y,a){const L=(v.racer&&v.racer.line)||curLine();if(!L)return{x,y,a,d:dangerAt(x,y,v)};const i0=nearestIdx(L,x,y,null);if(i0<0)return{x,y,a,d:dangerAt(x,y,v)};
+ let best=null;const offs=[0,-2.4,2.4];
+ for(let k=0;k<=38;k++){let i=i0-k*2;if(!L.closed&&i<0)break;i=wrap(L,i);const hw=Math.max(0,L.hw[i]+.6);
+  for(const o0 of offs){const o=clamp(o0,-hw,hw),px=L.cx[i]+L.nx[i]*o,py=L.cy[i]+L.ny[i]*o,dd=dangerAt(px,py,v)+k*.02;if(!best||dd<best.d)best={x:px,y:py,a:Math.atan2(L.ty[i],L.tx[i]),d:dd,k};if(dd<.5)return best}}
+ return best}
+W.raceSafeSpot=(v,x,y,a)=>safeSpot(v,x,y,a);
+W.resetRacer=function(v,x,y,a,full){if(!v||!v.body)return;
+ if(W.raceSafeReset!==false){try{const sp=safeSpot(v,x,y,a);if(sp){x=sp.x;y=sp.y;a=sp.a;RC.lastSafe=sp}}catch(e){console.error(e)}}
+ if(v.inWater||v.sunk){v.inWater=false;v.sunk=false;v.sinkT=0;v.wrecked=false;v.hp=Math.max(v.hp,v.maxHp*.5);try{v.body.setLinearDamping(0);v.body.setAngularDamping(.05)}catch(e){}full=full||v.hp<=0}if(full||v.wrecked||v.burning||v.hp<=0)repairVeh(v);v.body.setPosition(PL.Vec2(x,y));v.body.setAngle(a);v.body.setLinearVelocity(PL.Vec2(0,0));v.body.setAngularVelocity(0);v.body.setAwake(true);
+ v.x=x;v.y=y;v.a=a;v.z=0;v.vz=0;v.air=false;v.onRamp=false;v.gear=1;v.delta=0;v.pvx=0;v.pvy=0;v.ax=0;v.ay=0;v.surfDrag=0;if(v.driver==null)v.driver=v.racer&&v.racer.player?'player':'ai';
+ if(v.racer){const R=v.racer;R.stuckT=0;R.revT=0;R.stuckN=0;R.offT=0;R.lat=0;R.latT=0;R.relocate=true;R.deadT=0;R.wreckT=0;setGhost(v,3)}
+ v.invulnT=3;v.engine=Math.max(v.engine,.6);v.steerBias*=.3;for(let i=0;i<4;i++){v.flat[i]=false;v.wheelOff[i]=false}
+ W.event('respawn',x,y,10,{veh:v,x,y})};
+function setGhost(v,t){if(!v.body)return;v.ghostT=t;const f=v.body.getFixtureList();if(f)f.setFilterData({categoryBits:W.CAT.CAR,maskBits:0xffff&~W.CAT.CAR&~(W.CAT.DEBRIS||0),groupIndex:0})}
 function ghostUpdate(v,dt){if(!(v.ghostT>0))return;v.ghostT-=dt;if(v.ghostT>0)return;
  for(const o of W.racers){if(o===v)continue;if(hyp(o.x-v.x,o.y-v.y)<4.2){v.ghostT=.2;return}}
  v.ghostT=0;const f=v.body&&v.body.getFixtureList();if(f)f.setFilterData({categoryBits:W.CAT.CAR,maskBits:0xffff,groupIndex:0})}
@@ -164,24 +184,30 @@ function aiDrive(v,L,dt){const R=v.racer,S=v.spec,ct=v.ctrl,ST=R.ST,N=L.N;
  if(R.mist&&R.mistT<=0)R.mist=null;
  // fartsmål fra profilen
  const look=Math.round(clamp(sp*.22,1,8));let vt=prof[wrap(L,i+look)];for(let j=1;j<=look;j++)vt=Math.min(vt,prof[wrap(L,i+j)]);
- let sk=(.93+.1*R.skill)*ST.spd;
+ let sk=((W.aiBase!=null?W.aiBase:.97)+.1*R.skill)*ST.spd;
  // gummistrikk mot spilleren (lett, usynlig)
- const P=W.player&&W.player.veh&&W.player.veh.racer?W.player.veh:null;let rb=0;
- if(P&&W.rubberBand!==false){const d=P.racer.prog-R.prog;rb=clamp(d/380,-.065,.075);sk*=1+rb}
+ const P=W.player&&W.player.veh&&W.player.veh.racer?W.player.veh:null;let rb=0,pm=1;
+ if(R.goT==null){R.goT=W.t;R.goProg=R.prog}const goT=W.t-R.goT,startPh=goT<11&&R.prog-R.goProg<380;
+ // gummistrikk: virker mest på motorkraften (usynlig), lite på svingfarten. Utjevning mot spillerens bil.
+ if(P&&W.rubberBand!==false){const d=P.racer.prog-R.prog,eq=R.eq!=null?R.eq:(R.eq=equalize(v,P));const ramp=clamp(goT/8,0,1);
+  rb=clamp(d/600,-.035,.035)*ramp;sk*=1+rb;pm=eq*(1+clamp(d/260,-.14,.2)*ramp)}
+ v.powerMul=pm;
  if(R.mist==='sen')sk*=1.13;if(R.mist==='slipp')sk*=.86;
  vt*=sk;
  vt*=clamp(1-.05*Math.max(0,abs(R.offLine)-1)*clamp(abs(L.k[wrap(L,i+look+2)])*25,0,1),.7,1);
  // andre biler foran og bak (forbikjøring, blokkering, følge)
- let latT=0,block=false,side=0,sideBy=false;if(R.startT!=null&&W.t-R.startT<6&&R.startLat!=null)latT=R.startLat*(1-(W.t-R.startT)/6);const kAhead=L.k[wrap(L,i+Math.round(clamp(sp*1.2,8,30)/DS))];
+ let latT=0,block=false,side=0,sideBy=false;if(R.goT!=null&&startPh&&R.startLat!=null)latT=R.startLat*clamp(1-goT/3.5,0,1);const kAhead=L.k[wrap(L,i+Math.round(clamp(sp*1.2,8,30)/DS))];
  for(const o of W.racers){if(o===v||!o.body||!o.racer||o.racer.idx<0)continue;const gap=o.racer.prog-R.prog,dl=o.racer.offLine-R.offLine;
   if(L.closed&&abs(gap)>L.len/2)continue;
   if(gap>0&&gap<28){const os=o.speed();const closing=vf-os;
    if(abs(dl)<2.4&&closing>-.5){// noen foran i linja
-    if(R.passT<=0&&(vt>os+.8||closing>2)&&Math.random()<dt*3*ST.pass){let side=kAhead>.004?1:kAhead<-.004?-1:(dl>0?-1:1);const cand=o.racer.oc+side*2.7;if(abs(cand)>L.hw[i]+.8)side=-side;R.passSide=side;R.passT=rnd(2,3.5)}
-    const need=(4.6+sp*.16)*ST.gap;if(gap<need&&R.passT<=0){const al=os+(gap-need*.6)*.9;if(al<vt)vt=Math.max(al,ST.push?os*.95:0)}}
+    if(R.passT<=0&&(vt>os+.8||closing>2)&&Math.random()<dt*3*ST.pass*(startPh?.2:1)&&abs(kAhead)<.03){let side=kAhead>.004?1:kAhead<-.004?-1:(dl>0?-1:1);const cand=o.racer.oc+side*2.7;if(abs(cand)>L.hw[i]+.8)side=-side;R.passSide=side;R.passT=rnd(2,3.5)}
+    const need=(5+sp*.2)*ST.gap*(startPh?1.5:1);if(gap<need&&(R.passT<=0||abs(dl)<1.6)){const al=os+(gap-need*.6)*.9;if(al<vt)vt=Math.max(al,ST.push&&!startPh?os*.95:0)}
+    // tid-til-kollisjon: brems i tide når bilen foran bremser
+    if(closing>.5){const ttc=(gap-(v.len+o.len)/2-1)/closing;if(ttc<1.4){const al2=os+Math.max(0,ttc)*2;if(al2<vt)vt=al2}}}
    if(R.passT>0){const want=o.racer.offLine+R.passSide*2.8;if(gap<16)latT=want}}
   if(abs(gap)<5.5){const dl2=o.racer.offLine-R.offLine;if(abs(dl2)<2.5){side=1;latT=clamp(o.racer.offLine-sgn(dl2||(v.id<o.id?1:-1))*2.6,-L.hw[i]-L.o[i],L.hw[i]-L.o[i]);sideBy=true}}
-  if(gap<0&&gap>-14&&ST.block&&R.passT<=0){const os=o.speed();if(os-vf>.8&&abs(L.k[i])<.01&&Math.random()<dt*2*ST.block){R.blockT=rnd(.8,1.6);R.blockLat=clamp(o.racer.offLine,-1.8,1.8)}}}
+  if(gap<0&&gap>-14&&ST.block&&R.passT<=0&&!startPh){const os=o.speed();if(os-vf>.8&&abs(L.k[i])<.01&&Math.random()<dt*2*ST.block){R.blockT=rnd(.8,1.6);R.blockLat=clamp(o.racer.offLine,-1.8,1.8)}}}
  if(R.blockT>0&&R.passT<=0&&!sideBy)latT=R.blockLat||0;
  if(R.mist==='bred')latT=-sgn(L.k[wrap(L,i+8)])*2.2;
  // gjennom krappe svinger kjører de på rekke (mindre sideforskyvning)
@@ -217,21 +243,31 @@ function aiDrive(v,L,dt){const R=v.racer,S=v.spec,ct=v.ctrl,ST=R.ST,N=L.N;
  if(vt>4&&abs(vf)<1.1&&!v.air){R.stuckT+=dt;if(R.stuckT>1.0){R.stuckT=0;R.stuckN++;R.revT=rnd(1,1.4)+R.stuckN*.4;R.revSteer=-sgn(ct.steer||1)}}else{R.stuckT=Math.max(0,R.stuckT-dt*.6);if(sp>8)R.stuckN=0}
  if(abs(R.oc)>L.hw[i]+7)R.offT+=dt;else R.offT=Math.max(0,R.offT-dt);
  if(R.stuckN>=3||R.offT>3.5){respawnOnLine(v,L)}}
-function respawnOnLine(v,L){const R=v.racer,i=wrap(L,R.idx-4);R.respawnN=(R.respawnN||0)+1;if(W.RC.dbg)W.RC.dbg.push({car:v.car.id,t:+W.t.toFixed(1),x:+v.x.toFixed(1),y:+v.y.toFixed(1),idx:R.idx,oc:+R.oc.toFixed(1),hw:+L.hw[R.idx].toFixed(1),offT:+R.offT.toFixed(1),stuckN:R.stuckN,a:+v.a.toFixed(2)});let x=L.rx[i],y=L.ry[i];
- for(let tries=0;tries<6;tries++){let busy=false;for(const o of W.racers){if(o!==v&&hyp(o.x-x,o.y-y)<5){busy=true;break}}if(!busy)break;const j=wrap(L,i-3*(tries+1));x=L.rx[j];y=L.ry[j]}
- W.resetRacer(v,x,y,Math.atan2(L.ty[i],L.tx[i]),false)}
+// utjevning: AI-biler i samme løp får motorkraft som gjør dem omtrent like raske som spillerens bil (W.aiEqualize 0..1)
+function paceIdx(S){return Math.cbrt(S.P/S.mass)*Math.sqrt(S.mu)*(1+.35*(S.drive[0]>.2&&S.drive[1]>.2?1:0))}
+function equalize(v,P){const k=W.aiEqualize!=null?W.aiEqualize:.7;if(!P||!P.spec||k<=0)return 1;const r=paceIdx(P.spec)/paceIdx(v.spec);return clamp(Math.pow(r,3*k),.72,1.35)}
+function respawnOnLine(v,L){const R=v.racer,i=wrap(L,R.idx-4);R.respawnN=(R.respawnN||0)+1;if(W.RC.dbg)W.RC.dbg.push({car:v.car.id,t:+W.t.toFixed(1),x:+v.x.toFixed(1),y:+v.y.toFixed(1),idx:R.idx,oc:+R.oc.toFixed(1),hw:+L.hw[R.idx].toFixed(1),offT:+R.offT.toFixed(1),stuckN:R.stuckN,a:+v.a.toFixed(2)});
+ W.resetRacer(v,L.cx[i],L.cy[i],Math.atan2(L.ty[i],L.tx[i]),false)}
 
 /* bremsehjelp for spilleren (mobil): demper farten foran svinger etter fartsprofilen når spilleren ikke bremser selv */
 function brakeAssist(v,L){const As=W.assist||{},on=As.bremsehjelp===true||(As.bremsehjelp==null&&As.stabilitet!==false);if(!on||v.hold||v.air)return;const R=v.racer,ct=v.ctrl;if(!ct||ct.brake>.05||v.gear<0)return;
- if(abs(R.oc)>L.hw[R.idx]+4)return;const S=v.spec,prof=profFor(L,S),sp=v.speed(),look=Math.round(clamp(sp*.3,1,12));let vt=1e9;for(let j=0;j<=look;j++)vt=Math.min(vt,prof[wrap(L,R.idx+j)]);vt*=W.assistSpeed||1.04;
+ if(abs(R.oc)>L.hw[R.idx]+4)return;const S=v.spec,prof=profFor(L,S),sp=v.speed(),look=Math.round(clamp(sp*.12,1,4));let vt=1e9;for(let j=1;j<=look;j++)vt=Math.min(vt,prof[wrap(L,R.idx+j)]);vt*=W.assistSpeed||1.1;
  const over=sp-vt;if(over>.5){ct.throttle=Math.min(ct.throttle,over>2?0:.3);if(over>1.5)ct.brake=clamp((over-1.5)*.25,0,.85);R.assistOn=true}else R.assistOn=false}
+/* ---------------- start: ruse motoren i nedtellingen, «perfekt start» ---------------- */
+// Turtallet følger gassen mens bilen holdes (vehicles.js). Når holdet slippes måles turtallet: i sonen → kraftløft + nitro.
+function launchUpdate(v,dt){const R=v.racer;if(v.launchT>0)v.launchT-=dt;
+ if(v.hold){R.wasHold=true;R.holdRpm=v.rpm;v.startZone=W.startZone||[.62,.82];if(!R.player&&!R.aiLaunch)R.aiLaunch=Math.random()<.25+.5*R.skill?'ok':'meh';return}
+ if(!R.wasHold)return;R.wasHold=false;if(!W.track)return;const z=v.startZone||[.62,.82],r=R.holdRpm!=null?R.holdRpm:v.rpm;
+ const good=R.player?(r>=z[0]&&r<=z[1]):R.aiLaunch==='ok';R.aiLaunch=null;
+ if(good){v.launchT=1.3;v.launchK=1.35;v.nitro=Math.min(1,(v.nitro||0)+.15);W.event('perfect_start',v.x,v.y,20,{veh:v,rpm:r,player:R.player});if(R.player&&E.vib)E.vib(40)}
+ else if(R.player&&r>.94){v.launchT=.45;v.launchK=.8;W.event('bad_start',v.x,v.y,20,{veh:v,rpm:r});if(W.event)W.event('burnout',v.x,v.y,20,{veh:v})}}
 /* ---------------- nitro, slipstrøm, hendelser ---------------- */
 function nitroUpdate(v,dt){const R=v.racer,S=v.spec,K=W.keys||{};
  const want=R.player?!!(W.input.nitro||K.ShiftLeft||K.ShiftRight||K.KeyN):R.nitroWant;
  const can=v.nitro>.02&&!v.wrecked&&!v.hold&&v.driver&&v.gear>0;
  if(want&&can){if(!v.nitroOn){v.nitroOn=true;W.event('nitro_on',v.x,v.y,30,{veh:v});if(R.player&&E.vib)E.vib(25)}v.nitro=Math.max(0,v.nitro-dt*S.nitroDrain)}
  else if(v.nitroOn){v.nitroOn=false;W.event('nitro_off',v.x,v.y,20,{veh:v})}
- if(!v.nitroOn){let rg=.012;if(abs(v.drift)>.3&&v.speed()>8)rg+=.06*Math.min(1,abs(v.drift));rg+=(v.draft||0)*.04;if(!R.player&&W.player.veh&&W.player.veh.racer&&W.player.veh.racer.prog>R.prog+60)rg+=.02;v.nitro=Math.min(1,v.nitro+rg*dt*(W.nitroRegen!=null?W.nitroRegen:1))}}
+ if(!v.nitroOn){let rg=.012;if(abs(v.drift)>.3&&v.speed()>8)rg+=.06*Math.min(1,abs(v.drift));rg+=(v.draft||0)*.04;rg*=W.SPEEDK.regen||1;if(!R.player&&W.player.veh&&W.player.veh.racer&&W.player.veh.racer.prog>R.prog+60)rg+=.02;v.nitro=Math.min(1,v.nitro+rg*dt*(W.nitroRegen!=null?W.nitroRegen:1))}}
 function draftUpdate(v,dt){const fx=cos(v.a),fy=sin(v.a),sp=v.speed();let best=0;
  if(sp>12){for(const o of W.racers){if(o===v||!o.body)continue;const dx=o.x-v.x,dy=o.y-v.y,lx=dx*fx+dy*fy;if(lx<3||lx>32)continue;const ly=abs(-dx*fy+dy*fx);if(ly>1.7)continue;
   const ofx=cos(o.a),ofy=sin(o.a);if(ofx*fx+ofy*fy<.8)continue;const k=(1-lx/32)*(1-ly/1.7*.5)*clamp((o.speed()-8)/20,0,1);if(k>best)best=k}}
@@ -339,7 +375,8 @@ W.mods.push({name:'racers',order:22,
    R.player=v===W.player.veh&&v.driver==='player';
    const L=R.line||TL;
    if(L){track(v,L)}
-   ghostUpdate(v,dt);
+   ghostUpdate(v,dt);if(v.invulnT>0)v.invulnT-=dt;
+   launchUpdate(v,dt);
    if(v.inWater&&L&&(v.sinkT||0)>.85&&W.raceAutoReset!==false){if(v.driver==null)v.driver=R.player?'player':'ai';respawnOnLine(v,L);continue}
    if(v.hp<=0&&!v.wrecked&&!R.player&&L){R.deadT=(R.deadT||0)+dt;if(R.deadT>9){R.deadT=0;repairVeh(v);v.driver='ai';respawnOnLine(v,L)}}else R.deadT=0;
    if(v.wrecked){v.nitroOn=false;if(!R.player&&W.raceRespawnWrecked!==false){R.wreckT=(R.wreckT||0)+dt;if(R.wreckT>4&&L){R.wreckT=0;v.driver='ai';respawnOnLine(v,L);repairVeh(v)}}continue}
