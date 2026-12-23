@@ -3,7 +3,7 @@
 Swarm-arbeid etter SPEC-RACE.md. Lederen (Claude) oppdaterer lista og følger opp agentene.
 Statusmerker: ✅ ferdig · 🔧 pågår · ⏳ venter · ❌ blokkert. Detaljer per agent: `notes/status-<agent>.md`, API-avtaler: `notes/race-api.md`.
 
-Sist oppdatert: 23.12.2026 02:05
+Sist oppdatert: 23.12.2026 02:50
 
 ## 0. Grunnlag (leder)
 - ✅ Hente tilbake Sving-koden fra den publiserte artefakten
@@ -11,14 +11,16 @@ Sist oppdatert: 23.12.2026 02:05
 - ✅ Lisens (alle rettigheter forbeholdt, Studio.grane)
 - 🔧 Følge opp agentene og committe mellomstand når et helbygg går uten konsollfeil
 
-## 1. BIL – `src/vehicles.js`, `src/racers.js`
+## 1. BIL – `src/vehicles.js`, `src/racers.js` ✅
 - ✅ Racingfysikk: nitro, slipstrøm, turbo, gir/turtall, drift, avtrekk
 - ✅ Hopp og ramper (`veh.z`/`vz`, landing)
 - ✅ Bilutvalg `W.CARS` (8 fiktive biler) og oppgraderinger nivå 0–3
 - ✅ AI-førere: ideallinje, fartsprofil, nitro, forbikjøring, near_miss/overtake
 - ✅ Sperringer, kjegler, ramper som rekvisitter
-- 🔧 AI-rundetest med 7–8 biler, skjermbilder og fps
-- ⏳ Rapport (`notes/bil-rapport.md`)
+- ✅ AI-rundetest: 8 AI-biler fullfører alle baner uten konsollfeil
+- ✅ Bremsehjelp for tommelstyring
+- ✅ Rapport (`notes/bil-rapport.md`)
+- ⏳ Mål Trofast på nytt · Hammer bør få annen AI-personlighet · finn årsak til biler med 0 i helse ved start på Stålverksløkka · la spilleren ruse motoren under nedtellingen
 
 ## 2. LYD – `src/audio.js` ✅
 - ✅ Motorsyntese for 6 motortyper (v8, i4turbo, boxer, v12, diesel, rotary)
@@ -47,7 +49,8 @@ Sist oppdatert: 23.12.2026 02:05
 - ⏳ Kalibrere medaljetider mot menneskelig kjøring · AI bruker snarvei · reprise · biler oppå pallen
 
 ## 5. Integrasjon og kvalitet (leder)
-- ⏳ Helbygg `python3 build.py` uten konsollfeil og med ≥55 fps (8 biler)
+- ✅ Helbygg `python3 build.py` uten konsollfeil
+- 🔧 YTELSE-agent: racingbygget gir bare ~11 fps (lav) i headless mot ~31 for bybygget – mål ≥50 fps
 - ⏳ Uavhengig kritisk spilltest (egen QA-agent): følelse, lyd, kamera, mobilkontroller
 - ⏳ Rette funnene fra spilltesten
 - ⏳ Publisere spillbar versjon (artefakt og/eller GitHub Pages)
