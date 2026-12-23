@@ -265,7 +265,8 @@ W.onHighway=function(x,y){const H=W.highway;if(!H)return false;const a=H.a,b=H.b
  for(const s of H.con){const h2=s.w/2+.5;if(s.x0===s.x1){if(Math.abs(x-s.x0)<h2&&y>=Math.min(s.y0,s.y1)-.5&&y<=Math.max(s.y0,s.y1)+.5)return true}else if(Math.abs(y-s.y0)<h2&&x>=Math.min(s.x0,s.x1)-.5&&x<=Math.max(s.x0,s.x1)+.5)return true}
  return false};
 /* Utenfor byen: gress med mindre man er på Ringveien eller på løpsbanens egen asfalt (W.trackRoad settes av race.js). */
-W.offRoad=function(x,y){if(x>-5&&x<W.SIZE+5&&y>-5&&y<W.SIZE+5)return false;if(W.onHighway(x,y))return false;if(W.trackRoad&&W.trackRoad(x,y))return false;return true};
+W.offRoad=function(x,y){if(W.trackIsland&&W.trackIsland(x,y))return true; // FIKS3-LØP: chikane-øyer i løp
+ if(x>-5&&x<W.SIZE+5&&y>-5&&y<W.SIZE+5)return false;if(W.onHighway(x,y))return false;if(W.trackRoad&&W.trackRoad(x,y))return false;return true};
 W.drawHighway=function(c){const H=W.highway;if(!H)return;const v=W.cam.view,pad=14;if(v.x0>-6&&v.x1<W.SIZE+6&&v.y0>-6&&v.y1<W.SIZE+6)return;
  const vis=(x0,y0,x1,y1)=>Math.max(x0,x1)>v.x0-pad&&Math.min(x0,x1)<v.x1+pad&&Math.max(y0,y1)>v.y0-pad&&Math.min(y0,y1)<v.y1+pad;
  const R=W.river,path=(w,col,dash)=>{c.strokeStyle=col;c.lineWidth=w;c.setLineDash(dash||[]);c.beginPath();
@@ -284,6 +285,70 @@ W.drawHighway=function(c){const H=W.highway;if(!H)return;const v=W.cam.view,pad=
  for(const s of H.segs)if(vis(s.x0,s.y0,s.x1,s.y1)){const nx=s.y0===s.y1?0:1,ny=s.y0===s.y1?1:0;for(const o of[-e,e]){c.moveTo(s.x0+nx*o,s.y0+ny*o);c.lineTo(s.x1+nx*o,s.y1+ny*o)}}
  for(const a of H.arcs)if(vis(a.cx-a.r,a.cy-a.r,a.cx+a.r,a.cy+a.r))for(const o of[-e,e]){c.moveTo(a.cx+Math.cos(a.a0)*(a.r+o),a.cy+Math.sin(a.a0)*(a.r+o));c.arc(a.cx,a.cy,a.r+o,a.a0,a.a1)}c.stroke();
  path(.18,'rgba(240,220,120,.75)',[3,3])};
+/* FIKS3-LØP (P2-G): ting langs Ringveien som farer forbi i fart – autovern med stolper, lyktestolper med arm (lys om natta), skiltportaler,
+   gangbroer over veien og trær utenfor. Bare tegning (ingen fysikk), enkle former, bygges én gang. I løp hoppes autovern over der banelinja krysser
+   (tilkoblinger) og trær der banen har egen asfalt. W.hwLamps=true: race.js legger da ikke egne lys langs banen på ringen (samme antall lys). */
+W.hwLamps=true;
+W.hwDecoBuild=function(){const H=W.highway;if(!H)return null;const S=W.SIZE,cx=S/2,cy=S/2,R=W.river,rg=E.seed(4711),hw=H.w/2;
+ const pieces=[];for(const g of H.segs){const l=Math.hypot(g.x1-g.x0,g.y1-g.y0),a=Math.atan2(g.y1-g.y0,g.x1-g.x0);pieces.push({l,at:u=>({x:g.x0+(g.x1-g.x0)*u/l,y:g.y0+(g.y1-g.y0)*u/l,a}),str:true})}
+ for(const c of H.arcs){const l=c.r*(c.a1-c.a0);pieces.push({l,at:u=>{const f=c.a0+u/c.r;return{x:c.cx+Math.cos(f)*c.r,y:c.cy+Math.sin(f)*c.r,a:f+Math.PI/2}},str:false})}
+ const D={rails:[],lamps:[],trees:[],gant:[],bridges:[]};const wet=(x,y)=>R&&y>R.y0-6&&y<R.y1+6;
+ const nearCon=(x,y,m)=>{for(const k of H.con){if(k.x0===k.x1){if(Math.abs(x-k.x0)<k.w/2+m&&y>=Math.min(k.y0,k.y1)-m&&y<=Math.max(k.y0,k.y1)+m)return true}else if(Math.abs(y-k.y0)<k.w/2+m&&x>=Math.min(k.x0,k.x1)-m&&x<=Math.max(k.x0,k.x1)+m)return true}return false};
+ const NAMES=['SENTRUM','HAVNA','INDUSTRIOMRÅDET','ELVA','BOLIGFELTET','SKOGEN','GÅRDEN','STÅLVERKET'];let gi=0,li=0;
+ for(const P of pieces){const step=6,n=Math.floor(P.l/step);
+  for(let q=0;q<n;q++){const p0=P.at(q*step),p1=P.at((q+1)*step),nx=-Math.sin(p0.a),ny=Math.cos(p0.a);
+   for(const sd of[-1,1]){const o=hw+1.1,x0=p0.x+nx*o*sd,y0=p0.y+ny*o*sd,x1=p1.x-Math.sin(p1.a)*o*sd,y1=p1.y+Math.cos(p1.a)*o*sd,mx=(x0+x1)/2,my=(y0+y1)/2;
+    const out=Math.hypot(mx-cx,my-cy)>Math.hypot(p0.x-cx,p0.y-cy);if(wet(mx,my))continue;if(!out&&nearCon(mx,my,2.5))continue;
+    D.rails.push({x0,y0,x1,y1,a:p0.a,out})}}
+  // lyktestolper vekselvis på hver side (34 m), arm inn over veien
+  for(let u=17;u<P.l-5;u+=34){const p=P.at(u),nx=-Math.sin(p.a),ny=Math.cos(p.a),sd=(li++%2)?1:-1,o=hw+2.0,bx=p.x+nx*o*sd,by=p.y+ny*o*sd;if(wet(bx,by)||nearCon(bx,by,3))continue;
+   D.lamps.push({x:bx,y:by,hx:p.x+nx*(hw-2.4)*sd,hy:p.y+ny*(hw-2.4)*sd})}
+  if(P.str){// skiltportaler på 1/4 og 3/4, gangbro midt på
+   for(const f of[.25,.75]){const p=P.at(P.l*f);if(wet(p.x,p.y))continue;D.gant.push({x:p.x,y:p.y,a:p.a,txt:NAMES[gi++%NAMES.length]})}
+   const p=P.at(P.l*.5);if(!wet(p.x,p.y))D.bridges.push({x:p.x,y:p.y,a:p.a})}
+  // trær utenfor autovernet: ytre side 14–45 m ut, indre side 14–28 m inn (ikke på tilkoblinger eller i elva)
+  for(let u=4;u<P.l;u+=9+rg()*8){const p=P.at(u),nx=-Math.sin(p.a),ny=Math.cos(p.a);for(const sd of[-1,1]){if(rg()<.35)continue;const o=hw+12+rg()*24,x=p.x+nx*o*sd,y=p.y+ny*o*sd;
+    const out=Math.hypot(x-cx,y-cy)>Math.hypot(p.x-cx,p.y-cy);if(!out&&o>hw+24)continue;if(x>-8&&x<S+8&&y>-8&&y<S+8)continue;if(wet(x,y)||nearCon(x,y,6)||W.onHighway(x,y))continue;
+    if(x<H.a-H.w-62||x>H.b+H.w+62||y<H.a-H.w-62||y>H.b+H.w+62)continue;D.trees.push({x,y,r:2+rg()*1.6,h:4.5+rg()*2.5,c:rg()<.5?'#2f5a2e':'#3b6b34'})}}}
+ W.hwLamps=true;return D};
+W.hwDecoTrack=function(D){const T=W.track,key=T||null;if(D._key===key)return;D._key=key;for(const r of D.rails)r.skip=false;for(const t of D.trees)t.skip=false;for(const g of D.gant)g.skip=false;if(!T||!T.line)return;
+ const L=T.line,G=new Map(),cell=8;for(const p of L){const k=Math.floor(p.x/cell)*100000+Math.floor(p.y/cell);let b=G.get(k);if(!b)G.set(k,b=[]);b.push(p)}
+ const near=(x,y,r,fn)=>{for(let i=Math.floor((x-r)/cell);i<=Math.floor((x+r)/cell);i++)for(let j=Math.floor((y-r)/cell);j<=Math.floor((y+r)/cell);j++){const b=G.get(i*100000+j);if(b)for(const p of b)if((p.x-x)**2+(p.y-y)**2<r*r&&fn(p))return true}return false};
+ for(const r of D.rails){const mx=(r.x0+r.x1)/2,my=(r.y0+r.y1)/2;r.skip=near(mx,my,(T.line[0].w||12)/2+2,p=>Math.abs(Math.sin(p.a-r.a))>.22)}
+ for(const t of D.trees)t.skip=near(t.x,t.y,t.r+9,()=>true);
+ const gates=[T.start,T.finish].concat(T.banners||[]).filter(Boolean);for(const g of D.gant)g.skip=gates.some(q=>Math.hypot(q.x-g.x,q.y-g.y)<30)};
+W.drawHighwayHigh=function(c){const H=W.highway;if(!H)return;const v=W.cam.view;if(v.x0>-6&&v.x1<W.SIZE+6&&v.y0>-6&&v.y1<W.SIZE+6)return;
+ const D=W.hwDeco||(W.hwDeco=W.hwDecoBuild());if(!D)return;W.hwDecoTrack(D);const hw=H.w/2,pad=10,inV=(x,y,m)=>x>v.x0-m&&x<v.x1+m&&y>v.y0-m&&y<v.y1+m,P=W.persp,night=1-W.daylight();
+ // trær (skygge-ellipse på bakken, to kroner i høyden)
+ for(const t of D.trees){if(t.skip||!inV(t.x,t.y,pad))continue;const p=P(t.x,t.y,t.h),q=P(t.x,t.y,t.h*.75);c.fillStyle='rgba(0,0,0,.22)';c.beginPath();c.arc(t.x+.8,t.y+.8,t.r*.9,0,7);c.fill();
+  c.fillStyle=t.c;c.beginPath();c.arc(q.x,q.y,t.r,0,7);c.fill();c.fillStyle=t.c==='#2f5a2e'?'#46803f':'#56904a';c.beginPath();c.arc(p.x-t.r*.2,p.y-t.r*.2,t.r*.62,0,7);c.fill()}
+ // autovern: stolper og skinne
+ c.lineCap='butt';c.strokeStyle='#9aa0a8';c.lineWidth=.24;c.beginPath();let any=false;
+ for(const r of D.rails){if(r.skip||!inV(r.x0,r.y0,pad))continue;any=true;const t=P(r.x0,r.y0,.75);c.moveTo(r.x0,r.y0);c.lineTo(t.x,t.y)}if(any)c.stroke();
+ if(any){c.strokeStyle='#c9ccd2';c.lineWidth=.3;c.beginPath();for(const r of D.rails){if(r.skip||!inV(r.x0,r.y0,pad))continue;const a=P(r.x0,r.y0,.75),b=P(r.x1,r.y1,.75);c.moveTo(a.x,a.y);c.lineTo(b.x,b.y)}c.stroke()}
+ // lyktestolper
+ c.strokeStyle='rgba(0,0,0,.25)';c.lineWidth=.3;c.beginPath();for(const l of D.lamps){if(!inV(l.x,l.y,14))continue;c.moveTo(l.x+.3,l.y+.3);c.lineTo(l.x+2.6,l.y+2.6)}c.stroke();
+ c.strokeStyle='#a3aab4';c.lineWidth=.32;c.beginPath();const heads=[];for(const l of D.lamps){if(!inV(l.x,l.y,14))continue;const t=P(l.x,l.y,8.5),h=P(l.hx,l.hy,8.5);c.moveTo(l.x,l.y);c.lineTo(t.x,t.y);c.lineTo(h.x,h.y);heads.push([h,l])}c.stroke();
+ for(const [h,l] of heads){c.fillStyle='#2b2f36';c.fillRect(h.x-.75,h.y-.4,1.5,.8);c.fillStyle=night>.25?'#fff3cf':'#e8ebef';c.fillRect(h.x-.6,h.y-.28,1.2,.56);if(night>.25)W.light(l.hx,l.hy,16,'#ffd9a8',.55*night)}
+ // gangbroer (dekke i 6 m høyde, trapperamper i hver ende)
+ for(const b of D.bridges){if(!inV(b.x,b.y,30))continue;const nx=-Math.sin(b.a),ny=Math.cos(b.a),tx=Math.cos(b.a),ty=Math.sin(b.a),half=hw+5,w2=1.6,hgt=6;
+  const Q=(o,t,h)=>P(b.x+nx*o+tx*t,b.y+ny*o+ty*t,h);
+  for(const sd of[-1,1]){const a=Q(sd*half,-w2,hgt),bb=Q(sd*half,w2,hgt),e1=Q(sd*(half+12),w2,0),e0=Q(sd*(half+12),-w2,0);c.fillStyle='#7d7a73';c.beginPath();c.moveTo(a.x,a.y);c.lineTo(bb.x,bb.y);c.lineTo(e1.x,e1.y);c.lineTo(e0.x,e0.y);c.closePath();c.fill();
+   const p0=Q(sd*(half-1),0,0),p1=Q(sd*(half-1),0,hgt);c.strokeStyle='#5f5c56';c.lineWidth=.8;c.beginPath();c.moveTo(p0.x,p0.y);c.lineTo(p1.x,p1.y);c.stroke()}
+  const a0=Q(-half,-w2,hgt),a1=Q(half,-w2,hgt),b1=Q(half,w2,hgt),b0=Q(-half,w2,hgt),s0=Q(-half,w2,hgt-.9),s1=Q(half,w2,hgt-.9);
+  c.fillStyle='#5f5c56';c.beginPath();c.moveTo(b0.x,b0.y);c.lineTo(b1.x,b1.y);c.lineTo(s1.x,s1.y);c.lineTo(s0.x,s0.y);c.closePath();c.fill();
+  c.fillStyle='#a6a39b';c.beginPath();c.moveTo(a0.x,a0.y);c.lineTo(a1.x,a1.y);c.lineTo(b1.x,b1.y);c.lineTo(b0.x,b0.y);c.closePath();c.fill();
+  const r0=Q(-half,-w2,hgt+1),r1=Q(half,-w2,hgt+1),r2=Q(half,w2,hgt+1),r3=Q(-half,w2,hgt+1);c.strokeStyle='#e2e0da';c.lineWidth=.14;c.beginPath();c.moveTo(r0.x,r0.y);c.lineTo(r1.x,r1.y);c.moveTo(r3.x,r3.y);c.lineTo(r2.x,r2.y);c.stroke();
+  if(night>.25)W.light(b.x,b.y,10,'#cfe2ff',.35*night)}
+ // skiltportaler (grønne skilt med hvit tekst)
+ for(const g of D.gant){if(g.skip||!inV(g.x,g.y,20))continue;const nx=-Math.sin(g.a),ny=Math.cos(g.a),o=hw+1.6,ax=g.x+nx*o,ay=g.y+ny*o,bx=g.x-nx*o,by=g.y-ny*o,ta=P(ax,ay,7),tb=P(bx,by,7);
+  c.strokeStyle='#4a4e56';c.lineWidth=.35;c.beginPath();c.moveTo(ax,ay);c.lineTo(ta.x,ta.y);c.moveTo(bx,by);c.lineTo(tb.x,tb.y);c.stroke();
+  // skiltet sett ovenfra: grønn tavle (1,8 m dyp) i 7 m høyde med teksten på tvers av veien
+  const tx=Math.cos(g.a),ty=Math.sin(g.a),Q=(o,t)=>P(g.x+nx*o+tx*t,g.y+ny*o+ty*t,7),c0=Q(hw-.6,-.9),c1=Q(-(hw-.6),-.9),c2=Q(-(hw-.6),.9),c3=Q(hw-.6,.9);
+  c.fillStyle='rgba(0,0,0,.25)';c.fillRect(g.x-tx*.9+1.2-hw*Math.abs(nx),g.y-ty*.9+1.2-hw*Math.abs(ny),Math.abs(nx)*2*hw+Math.abs(tx)*1.8,Math.abs(ny)*2*hw+Math.abs(ty)*1.8);
+  c.fillStyle='#1f6a3e';c.beginPath();c.moveTo(c0.x,c0.y);c.lineTo(c1.x,c1.y);c.lineTo(c2.x,c2.y);c.lineTo(c3.x,c3.y);c.closePath();c.fill();c.strokeStyle='#e8efe8';c.lineWidth=.14;c.stroke();
+  const mx=(c0.x+c1.x+c2.x+c3.x)/4,my=(c0.y+c1.y+c2.y+c3.y)/4,len=Math.hypot(c1.x-c0.x,c1.y-c0.y),ang=Math.atan2(c1.y-c0.y,c1.x-c0.x);
+  c.save();c.translate(mx,my);c.rotate(ang+(Math.cos(ang)<-1e-3||(Math.abs(Math.cos(ang))<1e-3&&Math.sin(ang)<0)?Math.PI:0));c.fillStyle='#ffffff';c.font='800 1.15px system-ui,sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText(g.txt,0,.05,len*.9);c.restore()}};
 /* Murer: steinmurer rundt gårder, betongmurer rundt industri, lave murer rundt parker. Spots {type:'mur',x0,y0,x1,y1,mat,h}. */
 W.buildWalls=function(){for(const k of W.blocks){const mat=k.d==='industry'?'betong':k.d==='farm'?'stein':k.d==='park'?'tegl':null;if(!mat)continue;const o=.4,x0=k.ix0+o,y0=k.iy0+o,x1=k.ix1-o,y1=k.iy1-o,h=mat==='betong'?2.6:mat==='stein'?1.2:1,g=8;
   const seg=(ax,ay,bx,by)=>W.propSpots.push({type:'mur',x0:ax,y0:ay,x1:bx,y1:by,mat,h,thick:mat==='betong'?.5:.7});
@@ -578,10 +643,17 @@ W.camDirector={active:false,z:10,x:0,y:0,lx:0,ly:0,pz:1,pzT:0,pzD:0,pzA:1,focusE
   const nit=pv&&pv.nitroOn?.9:1;this.spdZ=E.damp(this.spdZ,E.clamp(1.34-sp/52,.55,1.34)*nit,sp>this.lastSp?1.1:1.8,rdt);this.lastSp=sp;zt=base*this.spdZ;
   // framoverblikk ≥ 2,1 s: bilen legges bakerst i feltet som er fritt for HUD (this.safe, px) mot fartsretningen,
   // og zoomen settes så strekningen fra bilen til kanten av feltet dekker minst 2,1 s – også på tvers i stående modus
-  const Sf=this.safe||{t:0,b:0,l:0,r:0},mE=Sf.m==null?44:Math.min(44,Sf.m),fx0=Sf.l,fx1=E.W-Sf.r,fy0=Sf.t,fy1=E.H-Sf.b,fcx=(fx0+fx1)/2,fcy=(fy0+fy1)/2;
-  const hx=Math.max(20,(fx1-fx0)/2-mE),hy=Math.max(20,(fy1-fy0)/2-mE),e=Math.min(Math.abs(ux)>1e-3?hx/Math.abs(ux):1e9,Math.abs(uy)>1e-3?hy/Math.abs(uy):1e9);
+  // FIKS3-LØP (P2-C/D): bakmarg = 16 % av feltet langs fartsretningen (bilen står tydelig innenfor kanten, ikke helt ute), og et zoomgulv
+  // som holder egen bil ≥ 18,5 CSS-px lang. Stående: bilstørrelsen vinner (framoverblikket blir det feltet gir). Liggende: gulvet gjelder bare
+  // så lenge framoverblikket holder ≥ 1,85 s – langs den korte aksen zoomes det heller ut. Høyere gulv = mindre areal = bedre fps.
+  const Sf=this.safe||{t:0,b:0,l:0,r:0},fx0=Sf.l,fx1=E.W-Sf.r,fy0=Sf.t,fy1=E.H-Sf.b,fcx=(fx0+fx1)/2,fcy=(fy0+fy1)/2,fw=fx1-fx0,fh=fy1-fy0;
+  const mE=W.raceMode?Math.max(Sf.m==null?44:Math.min(44,Sf.m),.16*(Math.abs(ux)*fw+Math.abs(uy)*fh)):(Sf.m==null?44:Math.min(44,Sf.m));
+  const hx=Math.max(20,fw/2-mE),hy=Math.max(20,fh/2-mE),e=Math.min(Math.abs(ux)>1e-3?hx/Math.abs(ux):1e9,Math.abs(uy)>1e-3?hy/Math.abs(uy):1e9);
   const kb=W.raceMode?E.clamp((sp-3)/14,0,1):E.clamp((sp-3)/10,0,1)*.6,ahead=e*(1+kb)+mE*.6,need=sp*(hx<hy?2.1+.2*Math.abs(ux):2.1+.2*Math.abs(uy)); // langs skjermens lange akse 2,1 s, på tvers 2,3 s; utzoomen ellers mindre i fart (bilen større)
-  if(W.raceMode&&need>1)zt=Math.min(zt,ahead/need);zt=Math.max(zt,base*.34);
+  if(W.raceMode&&need>1)zt=Math.min(zt,ahead/need);
+  if(W.raceMode&&pv){const len=(pv.car&&pv.car.len)||pv.len||4.2,zCar=(this.carPx||17)/len*(W.zoomMul||1),land=E.W>E.H*1.15;
+   this.zCar=zCar;zt=Math.max(zt,land&&sp>3?Math.min(zCar,ahead/(sp*(this.minLook||1.85))):zCar)}
+  zt=Math.max(zt,base*(W.raceMode?.3:.34));
   this.csx=E.damp(this.csx==null?fcx:this.csx,fcx-ux*e*kb,3,rdt);this.csy=E.damp(this.csy==null?fcy:this.csy,fcy-uy*e*kb,3,rdt);
   // fartsfølelse i løp: fartslinjer fra ~90 km/t, uskarphet og lett risting over ~150 km/t
   if(W.raceMode&&pv&&!this.cin&&rdt>0){const kf=E.clamp((sp-25)/30,0,1);if(kf>0&&W.fx.speedLines)W.fx.speedLines(kf*(pv.nitroOn?1.3:.95));
@@ -619,7 +691,7 @@ const GAME={key:'sving_by',name:'Sving',sub:'Byen lever – kjør, krasj, tjen p
   W.drawGround(c);W.drawRiver(c);W.drawHighway(c);for(const m of W.mods)if(m.drawGround)m.drawGround(c);for(const m of W.mods)if(m.drawDecal)m.drawDecal(c);
   W.drawSignals(c);for(const m of W.mods)if(m.drawLow)m.drawLow(c);
   if(W.player.dbg){const p=W.player.dbg.getPosition();c.fillStyle='#fff';c.beginPath();c.arc(p.x,p.y,.8,0,7);c.fill()}
-  for(const m of W.mods)if(m.drawMid)m.drawMid(c);E.drawParts(c);W.drawBuildings(c);for(const m of W.mods)if(m.drawHigh)m.drawHigh(c);
+  for(const m of W.mods)if(m.drawMid)m.drawMid(c);E.drawParts(c);W.drawBuildings(c);W.drawHighwayHigh(c);for(const m of W.mods)if(m.drawHigh)m.drawHigh(c);
   if(W.selected){const b=W.selected;c.strokeStyle='#ffd166';c.lineWidth=.5;c.setLineDash([1.5,1]);c.strokeRect(b.x0,b.y0,b.w,b.h);c.setLineDash([])}
   c.restore();for(const m of W.mods)if(m.drawLight)m.drawLight(c)},
  hud(c){const P=W.player,W2=E.W;
@@ -952,7 +1024,15 @@ function autoDust(dt){if(dt<=0||!W.groundAt)return;const L=W.racers||W.vehicles;
 /* FIKS2-FX: ved høy fart – svake dekkspor når bilen ligger i en sving (lett skrens), gnister fra understellet over ~165 km/t og mer med nitro */
 function speedFx(dt){if(dt<=0||!W.racers||!W.racers.length)return;const P=W.player;let n=0;
  for(const v of W.racers){if(!v||v._dead||!v.body||v.wrecked||(v.z||0)>.15||v.inWater)continue;if(!W.inView(v.x,v.y,6))continue;if(++n>8)break;let vx=0,vy=0;try{const lv=v.body.getLinearVelocity();vx=lv.x;vy=lv.y}catch(_){continue}
-  const sp=Math.hypot(vx,vy);if(sp<28){v._hsW=null;continue}const a=v.a||0,co=Math.cos(a),si=Math.sin(a),lat=Math.abs(-si*vx+co*vy),len=v.len||4.4,wid=v.wid||1.9;
+  const sp=Math.hypot(vx,vy);
+  // FIKS3-FX: eksosrøyk ved full gass (mest i lav/middels fart når bilen drar) og gnister når bunnen tar i etter hopp (v._botT settes ved 'land')
+  {const a=v.a||0,co=Math.cos(a),si=Math.sin(a),mine=v===(P&&P.veh),th=+v.throttle||0;
+   if(th>.85&&(v.rpm||0)>.45&&sp>2){const rate=(mine?22:7)*(1-.6*cl((sp-35)/20,0,1))*(W.render&&W.render.quality==='lav'?.6:1);if(R()<dt*rate){const ex=exhaustsOf(v),e=ex[(R()*ex.length)|0],x=v.x+co*e.x-si*e.y,y=v.y+si*e.x+co*e.y;
+     const dk=sp<15?.75:(v.rpm||0)>.8?.5:.3;W.fx.exhaust(x,y,-co*(2+R()*2)+vx*.55,-si*(2+R()*2)+vy*.55,dk);if(mine&&sp<20)W.fx.exhaust(x-co*.3,y-si*.3,-co*(1+R()*2)+vx*.5,-si*(1+R()*2)+vy*.5,dk)}}
+   if(v._botT>0){v._botT-=dt;const k=v._botK||1,len0=v.len||4.4;if(R()<dt*60){const x=v.x-co*len0*(R()*.5-.1)+gauss()*.3,y=v.y-si*len0*(R()*.5-.1)+gauss()*.3;
+     for(let i=0;i<4+((k*5)|0);i++){const f=.35+R()*.5;emit(T_SPARK,x,y,.06,vx*f+gauss()*2.5-si*gauss()*2,vy*f+gauss()*2.5+co*gauss()*2,.4+R()*1.6,.2+R()*.35,.045,0,0,1)}
+     W.light(x,y,6+k*3,'#ffb050',.9*k,{day:.8})}}}
+  if(sp<28){v._hsW=null;continue}const a=v.a||0,co=Math.cos(a),si=Math.sin(a),lat=Math.abs(-si*vx+co*vy),len=v.len||4.4,wid=v.wid||1.9;
   // dekkspor: sideglidning > ~1 m/s i fart gir et svakt gummispor fra bakhjulene
   const tk=cl((lat-.8)/3,0,1)*cl((sp-28)/20,0,1);const W0=v._hsW||(v._hsW=[null,null]);
   for(let s2=0;s2<2;s2++){const sd=s2?1:-1,x=v.x-co*len*.32-si*sd*wid*.42,y=v.y-si*len*.32+co*sd*wid*.42,o=W0[s2];if(tk>.05&&o&&(x-o.x)*(x-o.x)+(y-o.y)*(y-o.y)<9)skid(o.x,o.y,x,y,.2,.07+.16*tk);W0[s2]={x,y}}
@@ -968,7 +1048,10 @@ function onEvents(){const P=W.player;for(const e of W.events){if(seenEv.has(e))c
  if(t==='nitro_on'){const v=e.veh||(P&&P.veh);if(v&&ok(v.x)){const a=v.a||0;rings.push({x:v.x-Math.cos(a)*(v.len||4.4)*.6,y:v.y-Math.sin(a)*(v.len||4.4)*.6,t:0,d:.45,R:7,w:.6,c:'rgba(120,190,255,1)'});flashes.push({x:v.x-Math.cos(a)*3,y:v.y-Math.sin(a)*3,t:0,d:.25,r:14,c:'#7ab8ff',flare:1});
    if(W.render&&v===(P&&P.veh))W.render.blurBoost(.7,.5)}}
  else if(t==='land'){const v=e.veh;if(v&&ok(v.x)){const imp=+e.imp||1,k=cl(imp>20?imp/40:imp,0,2);W.fx.dust(v.x,v.y,Math.round(6+k*8));rings.push({x:v.x,y:v.y,t:0,d:.4,R:4+k*2,w:.35,c:'rgba(230,220,200,.8)'});
-   if(k>.6){const a=v.a||0;W.fx.sparks(v.x-Math.cos(a)*1.5,v.y-Math.sin(a)*1.5,-Math.cos(a)*6,-Math.sin(a)*6,Math.round(6+k*6))}}}
+   if(k>.6){const a=v.a||0;W.fx.sparks(v.x-Math.cos(a)*1.5,v.y-Math.sin(a)*1.5,-Math.cos(a)*6,-Math.sin(a)*6,Math.round(6+k*6))}
+   // FIKS3-FX: bunnen tar i ved landing → gnistregn fra understellet i 0,2–0,45 s, med skrapemerke og oransje lys
+   if(k>.45){v._botT=.2+.25*Math.min(1,k);v._botK=Math.min(1.6,k);const a=v.a||0,co=Math.cos(a),si=Math.sin(a);let vx=0,vy=0;try{const lv=v.body.getLinearVelocity();vx=lv.x;vy=lv.y}catch(_){}
+    const sx=v.x-co*.6,sy=v.y-si*.6;skid(sx,sy,sx+vx*.1,sy+vy*.1,.35,.35);flashes.push({x:sx,y:sy,t:0,d:.18,r:7,c:'#ffb35a'})}}}
  else if(t==='crash'){const imp=+e.imp||0;if(imp>9000&&ok(e.x))flashes.push({x:e.x,y:e.y,t:0,d:.1,r:6+Math.min(10,imp/4000),c:'#fff2d8'})}
  else if(t==='backfire'){if(e.veh)W.fx.backfire(e.veh,e.big)}
  else if(t==='finish'&&!W.race){const v=e.veh,mine=v&&P&&v===P.veh;if(mine||(e.pos!=null&&e.pos<=1)){const x=ok(e.x)?e.x:(v?v.x:W.cam.x),y=ok(e.y)?e.y:(v?v.y:W.cam.y);W.fx.fireworks(x+gauss()*10,y-8+gauss()*6,mine&&e.pos<=3?9:5)}}
@@ -1047,6 +1130,8 @@ W.fx={
  flash(x,y,r,col,d){if(ok(x)&&ok(y))flashes.push({x,y,t:0,d:d||.12,r:r||8,c:col||'#ffffff'})},
  ambient(){return ambient()},
  _dark(){return FXS.dark},
+ _set(k,v){FXS[k]=v}, // FIKS3-FX: testbrytere (lmSmooth, thin, cone1, splRL, splat, ltFlush)
+ _lt(flush){if(flush!=null)FXS.ltFlush=!!flush;const o={};for(const k in FXS.lt||{})o[k]=+FXS.lt[k].toFixed(2);return o}, // FIKS3-FX: tid per del av lyskartet (ms, glattet); flush=true tvinger raster per del (måling)
  _lightSpr:lightSpr,
  _splat:{light:splatLight,out:splatOut,R:SPL_R,S:FXS}, // (YTELSE-2) brukes av render.js (bloom-emissiv)
  _drawTireSmoke(c){drawTireSmoke(c)},
@@ -1268,6 +1353,10 @@ SOUNDS.thunder=function(D,t){N(D,{t:t+.5+R(),ft:'lowpass',f:500,f2:60,d:4,v:.9,b
    BELYSNING (lyskart i halv oppløsning, multiply) + regn og refleksjoner
    ===================================================================== */
 let LC=null,LX=null,LA=null,LI=null;const LM=24,LS=.5,BIG=[];
+// FIKS3-FX (P2-F): frontlyskjeglene og de store lysene tegnes med én drawImage av en forhåndsdoblet sprite i stedet for to 'lighter'-strøk (samme sum når 2·s < 255).
+const _cspr2=new Map();
+const _lspr2=new Map();function lightSpr2(col){let s=_lspr2.get(col);if(s)return s;const a=lightSpr(col);s=mk(a.width,a.height);const x=s.getContext('2d');x.globalCompositeOperation='lighter';x.drawImage(a,0,0);x.drawImage(a,0,0);if(_lspr2.size>40)_lspr2.clear();_lspr2.set(col,s);return s}
+function coneSpr2(col){let s=_cspr2.get(col);if(s)return s;const a=coneSpr(col);s=mk(a.width,a.height);const x=s.getContext('2d');x.globalCompositeOperation='lighter';x.drawImage(a,0,0);x.drawImage(a,0,0);if(_cspr2.size>40)_cspr2.clear();_cspr2.set(col,s);return s}
 const C_NIGHT=[30,40,84],C_DUSK=[250,158,110],C_DAWN=[230,170,178],C_DAY=[255,255,255];
 function ambient(){const dl=W.daylight(),h=W.clock%24,D=h<12?C_DAWN:C_DUSK,rain=W.weather?W.weather.rain||0:0;let a,b,t;
  if(dl>=.5){a=D;b=C_DAY;t=(dl-.5)*2;t=t*t*(3-2*t)}else{a=C_NIGHT;b=D;t=dl*2;t=t*t}
@@ -1276,22 +1365,29 @@ function ambient(){const dl=W.daylight(),h=W.clock%24,D=h<12?C_DAWN:C_DUSK,rain=
  const su=W.sun;if(su&&su.warm>0&&su.k>0&&dl>.3){const w=su.warm*su.k*Math.min(1,(dl-.3)*2);o[1]*=1-.13*w;o[2]*=1-.3*w}if(rain>0){o[0]*=1-.24*rain;o[1]*=1-.19*rain;o[2]*=1-.1*rain}return o}
 function drawLight(c){const am=ambient(),dark=1-(am[0]*.3+am[1]*.59+am[2]*.11)/255;FXS.dark=dark;const rain=W.weather?W.weather.rain||0:0,wet=W.weather?W.weather.wet||0:0;
  const rdt=Math.min(.05,Math.max(0,E.rt-FXS.lastRT));FXS.lastRT=E.rt;
+ const PN=performance.now.bind(performance),LT=FXS.lt||(FXS.lt={build:0,blit:0,bloom:0,small:0,front:0,n:0}),tA=PN();
  if(dark>.004){const w=Math.ceil((E.W+2*LM)*LS),h=Math.ceil((E.H+2*LM)*LS);if(!LC){LC=mk(w,h);LX=LC.getContext('2d')}if(LC.width!==w||LC.height!==h){LC.width=w;LC.height=h}
   const x=LX;x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='source-over';x.globalAlpha=1;
   const z=W.cam.z*LS,ox=(E.W/2+LM)*LS,oy=(E.H/2+LM)*LS,cx=W.cam.x,cy=W.cam.y,boost=.55+dark*1.1,a0=am[0]|0,a1=am[1]|0,a2=am[2]|0;
   // (YTELSE-2) små lys splattes i JS (én putImageData), store lys og frontlyskjegler tegnes etterpå som før ('lighter' er additivt, rekkefølgen spiller ingen rolle)
   const spl=FXS.splat!==false;if(spl&&(!LA||LA.length!==w*h*3)){LA=new Int32Array(w*h*3);LI=x.createImageData(w,h)}let nS=0;BIG.length=0;
-  const L=W.lights;for(let i=0;i<L.length;i++){const l=L[i];if(!ok(l.x)||!ok(l.y))continue;const sx=(l.x-cx)*z+ox,sy=(l.y-cy)*z+oy,la=l.a==null?1:l.a;
+  const tS0=PN(),L=W.lights;for(let i=0;i<L.length;i++){const l=L[i];if(!ok(l.x)||!ok(l.y))continue;const sx=(l.x-cx)*z+ox,sy=(l.y-cy)*z+oy,la=l.a==null?1:l.a;
    if(l.cone){BIG.push(i);continue}
    const r=(l.r||0)*z;if(r<.7||sx<-r||sx>w+r||sy<-r||sy>h+r)continue;
-   if(spl&&r<=SPL_R){let g=0;for(let k=Math.min(2,la*boost);k>.02;k-=1)g+=Math.min(1,k);if(g>0){if(!nS)LA.fill(0);splatLight(LA,w,h,sx,sy,r,l.c,g);nS++}}else BIG.push(i)}
-  if(nS){splatOut(LA,LI,a0,a1,a2);x.putImageData(LI,0,0)}else{x.fillStyle='rgb('+a0+','+a1+','+a2+')';x.fillRect(0,0,w,h)}
+   if(spl&&r<=(FXS.splRL||SPL_R)){let g=0;for(let k=Math.min(2,la*boost);k>.02;k-=1)g+=Math.min(1,k);if(g>0){if(!nS)LA.fill(0);splatLight(LA,w,h,sx,sy,r,l.c,g);nS++}}else BIG.push(i)}
+  LT.spl=(LT.spl||0)*.9+(PN()-tS0)*.1;const tA1=PN();if(nS){splatOut(LA,LI,a0,a1,a2);const tA2=PN();LT.out=(LT.out||0)*.9+(tA2-tA1)*.1;x.putImageData(LI,0,0);if(FXS.ltFlush)x.getImageData(0,0,1,1);LT.put=(LT.put||0)*.9+(PN()-tA2)*.1}else{x.fillStyle='rgb('+a0+','+a1+','+a2+')';x.fillRect(0,0,w,h)}
   x.globalCompositeOperation='lighter';
   for(const i of BIG){const l=L[i],sx=(l.x-cx)*z+ox,sy=(l.y-cy)*z+oy,la=l.a==null?1:l.a;
-   if(l.cone){const cn=l.cone,len=(cn.len||16)*z;if(sx>-len&&sx<w+len&&sy>-len&&sy<h+len){const an=cn.a||0,spd=cl(cn.spread||.4,.05,1.2),hh=len*Math.tan(spd)/(2*CONE_TB);const co=Math.cos(an),si=Math.sin(an),cs=coneSpr(l.c);x.setTransform(co,si,-si,co,sx,sy);for(let k=Math.min(2,la*boost*1.3);k>.02;k-=1){x.globalAlpha=Math.min(1,k);x.drawImage(cs,0,-hh,len,hh*2)}x.setTransform(1,0,0,1,0,0)}}
-   const r=(l.r||0)*z*(l.cone?.12:1);if(r<.7||sx<-r||sx>w+r||sy<-r||sy>h+r)continue;const ls=lightSpr(l.c);for(let k=Math.min(2,la*boost);k>.02;k-=1){x.globalAlpha=Math.min(1,k);x.drawImage(ls,sx-r,sy-r,r*2,r*2)}}
-  if(W.render&&W.render.bakeLM){try{W.render.bakeLM(x,w,h)}catch(e){}}
-  c.save();c.globalCompositeOperation='multiply';c.globalAlpha=1;c.drawImage(LC,-LM,-LM,E.W+2*LM,E.H+2*LM);
+   if(l.cone){const cn=l.cone,len=(cn.len||16)*z;if(sx>-len&&sx<w+len&&sy>-len&&sy<h+len){const an=cn.a||0,spd=cl(cn.spread||.4,.05,1.2),hh=len*Math.tan(spd)/(2*CONE_TB);const co=Math.cos(an),si=Math.sin(an),k=Math.min(2,la*boost*1.3);x.setTransform(co,si,-si,co,sx,sy);if(k>1.02||FXS.cone1===false){if(FXS.cone1===false){for(let kk=k;kk>.02;kk-=1){x.globalAlpha=Math.min(1,kk);x.drawImage(coneSpr(l.c),0,-hh,len,hh*2)}}else{x.globalAlpha=k/2;x.drawImage(coneSpr2(l.c),0,-hh,len,hh*2)}}else if(k>.02){x.globalAlpha=k;x.drawImage(coneSpr(l.c),0,-hh,len,hh*2)}x.setTransform(1,0,0,1,0,0)}}
+   const r=(l.r||0)*z*(l.cone?.12:1);if(r<.7||sx<-r||sx>w+r||sy<-r||sy>h+r)continue;const k=Math.min(2,la*boost);
+   if(k>1.02&&FXS.cone1!==false){x.globalAlpha=k/2;x.drawImage(lightSpr2(l.c),sx-r,sy-r,r*2,r*2)}else{const ls=lightSpr(l.c);for(let kk=k;kk>.02;kk-=1){x.globalAlpha=Math.min(1,kk);x.drawImage(ls,sx-r,sy-r,r*2,r*2)}}}
+  if(FXS.ltFlush)x.getImageData(0,0,1,1);const tBg=PN();LT.big=(LT.big||0)*.9+(tBg-tA1-(LT.out||0)-(LT.put||0))*.1;
+  // FIKS3-FX: render.js baker motorvignetten (E.drawVig, ~1 ms) inn i lyskartet og slår av E.drawVig for dette bildet (bakeLM returnerer true)
+  let vigBaked=false;if(W.render&&W.render.bakeLM){try{vigBaked=W.render.bakeLM(x,w,h,LM,LS)===true}catch(e){}}E.noVig=vigBaked;
+  // FIKS3-FX (P2-F): oppskaleringen av lyskartet er den dyre delen av multiply-blitten i Skia (bilineær sampling per målpiksel: ~2,5 av ~3,3 ms).
+  // På lav/medium skaleres det med nærmeste nabo (målt ~60 % billigere); lyskartet er glatt, så trappetrinn på 2 CSS-px syns knapt. 'høy' beholder bilineær.
+  const smooth=FXS.lmSmooth!=null?!!FXS.lmSmooth:!(W.render&&W.render.quality!=='høy');
+  if(FXS.ltFlush){x.getImageData(0,0,1,1);c.getImageData(0,0,1,1)}const tB=PN();c.save();c.globalCompositeOperation='multiply';c.globalAlpha=1;if(!smooth)c.imageSmoothingEnabled=false;c.drawImage(LC,-LM,-LM,E.W+2*LM,E.H+2*LM);c.imageSmoothingEnabled=true;if(FXS.ltFlush)c.getImageData(0,0,1,1);const tC=PN();
   // bloom og våte refleksjoner
   // bloom og våte refleksjoner: få, små sprites rett på hovedlerretet (billigere enn et fullskjermlag)
   c.globalCompositeOperation='lighter';const Z=W.cam.z,ox2=E.W/2,oy2=E.H/2,refl=wet>.12?wet:0;
@@ -1299,16 +1395,20 @@ function drawLight(c){const am=ambient(),dark=1-(am[0]*.3+am[1]*.59+am[2]*.11)/2
    const sx=(l.x-cx)*Z+ox2,sy=(l.y-cy)*Z+oy2,r=l.r*Z;if(sx<-r||sx>E.W+r||sy<-r||sy>E.H+r)continue;const la=Math.min(1.2,l.a==null?1:l.a),ls=lightSpr(l.c);
    if(bl){const rr=r*(bl>=1?.42:.2);c.globalAlpha=Math.min(1,la*(.2+dark*.35)*bl);c.drawImage(ls,sx-rr,sy-rr,rr*2,rr*2)}else if(hz){const rr=r*.28;c.globalAlpha=la*dark*.22;c.drawImage(ls,sx-rr,sy-rr,rr*2,rr*2)}
    if(rf){c.globalAlpha=Math.min(1,la*refl*dark*.5);c.drawImage(ls,sx-r*.13,sy-r*.05,r*.26,r*1.5)}}
+  if(FXS.ltFlush)c.getImageData(0,0,1,1);const tD=PN();
   // små lys (baklys, bremselys, signaler, vinduer): glød og en kjerne som lyser over mørket
-  if(dark>.2){for(let i=0;i<L.length;i++){const l=L[i];if(!ok(l.x)||l.cone||!(l.r<4.5))continue;const sx=(l.x-cx)*Z+ox2,sy=(l.y-cy)*Z+oy2,r=Math.max(3,l.r*Z*.75);if(sx<-r||sx>E.W+r||sy<-r||sy>E.H+r)continue;
-    const la=Math.min(1.2,l.a==null?1:l.a);c.globalAlpha=Math.min(1,la*dark*1.1);c.drawImage(lightSpr(l.c),sx-r,sy-r,r*2,r*2)}}
+  // FIKS3-FX (P2-F): når kameraet er langt ute (z < 4,2 px/m) tegnes bare hver 2. (z < 3,6: hver 3.) svake lille lys (vinduer, r ≤ 3, a ≤ 0,4) – litt sterkere, så summen er omtrent lik
+  if(dark>.2){const thin=FXS.thin===false?1:Z<3.6?3:Z<4.2?2:1,tk=Math.sqrt(thin);for(let i=0;i<L.length;i++){const l=L[i];if(!ok(l.x)||l.cone||!(l.r<4.5))continue;const sx=(l.x-cx)*Z+ox2,sy=(l.y-cy)*Z+oy2,r=Math.max(3,l.r*Z*.75);if(sx<-r||sx>E.W+r||sy<-r||sy>E.H+r)continue;
+    let la=Math.min(1.2,l.a==null?1:l.a);if(thin>1&&l.r<=3&&la<=.4){if((((l.x*7.31+l.y*13.17)|0)&0x7fffffff)%thin)continue;la*=tk}c.globalAlpha=Math.min(1,la*dark*1.1);c.drawImage(lightSpr(l.c),sx-r,sy-r,r*2,r*2)}}
+  if(FXS.ltFlush)c.getImageData(0,0,1,1);const tE=PN();
   // frontlys: refleks på asfalten rett foran lyktene og en hvit kjerne
   if(dark>.25){for(let i=0;i<L.length;i++){const l=L[i];if(!l.cone||!ok(l.x))continue;const sx=(l.x-cx)*Z+ox2,sy=(l.y-cy)*Z+oy2,an=l.cone.a||0,co=Math.cos(an),si=Math.sin(an),r=2.2*Z;if(sx<-60||sx>E.W+60||sy<-60||sy>E.H+60)continue;
     const la=Math.min(1,l.a==null?1:l.a);c.globalAlpha=la*dark*.5;c.drawImage(lightSpr('#fff2d8'),sx+co*r*1.4-r*1.5,sy+si*r*1.4-r*1.5,r*3,r*3);c.globalAlpha=la*dark*.8;c.drawImage(lightSpr('#ffffff'),sx-r*.35,sy-r*.35,r*.7,r*.7)}}
-  c.restore()}
+  c.restore();if(FXS.ltFlush)c.getImageData(0,0,1,1);const tF=PN(),m=.1;LT.build+=(tB-tA-LT.build)*m;LT.blit+=(tC-tB-LT.blit)*m;LT.bloom+=(tD-tC-LT.bloom)*m;LT.small+=(tE-tD-LT.small)*m;LT.front+=(tF-tE-LT.front)*m;LT.n=nS}
  // dagslys: sterke lys (nitro, eksplosjoner, blink) lyser opp bakken også om dagen (additivt)
  if(dark<.5){const L=W.lights,Z=W.cam.z,cx=W.cam.x,cy=W.cam.y;let s0=false;for(let i=0;i<L.length;i++){const l=L[i];if(!l.day||!ok(l.x))continue;const sx=(l.x-cx)*Z+E.W/2,sy=(l.y-cy)*Z+E.H/2,r=l.r*Z*.6;if(sx<-r||sx>E.W+r||sy<-r||sy>E.H+r)continue;
    if(!s0){c.save();c.globalCompositeOperation='lighter';s0=true}c.globalAlpha=Math.min(1,(l.a==null?1:l.a)*l.day*.42*(1-dark));c.drawImage(lightSpr(l.c),sx-r,sy-r,r*2,r*2)}if(s0)c.restore()}
+ if(!(dark>.004)&&E.noVig)E.noVig=false;
  if(rain>.02)drawRain(c,rain,rdt,dark)}
 function drawRain(c,rain,rdt,dark){const W2=E.W,H2=E.H,n=Math.round(drops.length*rain),wx=.18+FXS.wind.x*.03;c.save();c.globalCompositeOperation='source-over';
  c.strokeStyle=dark>.4?'rgba(150,170,205,.38)':'rgba(205,218,235,.42)';c.lineWidth=1;c.beginPath();
@@ -1421,8 +1521,9 @@ function gTick(g,want,dt,hold){if(!g)return;if(want){g.off=0;if(!g.on){for(const
    Miksegraf (én per AudioContext; også brukt av OfflineAudioContext i test)
    --------------------------------------------------------------------- */
 const VOLDEF={master:.9,motor:.9,effekter:1,miljo:.8,musikk:.45,ui:.8};
-// FIKS2-FX: miksebalanse oppå brukerens volum – musikken +2,5 dB (×1,33), motoren −1 dB (×0,89); med mindre ducking ≈ +6 dB i løp, så musikken bærer løpet
-const MIXK={musikk:1.33,motor:.89};
+// FIKS2-FX: miksebalanse oppå brukerens volum. FIKS3-FX: motoren skal ligge foran musikken (QA-3 P2-E): musikk ×1,0 (−2,5 dB mot før), motor ×1,0 (+1 dB);
+// i tillegg stiger motoren med farten i updPE (≈ +4 dB fra 80 til 200 km/t), så motoren ligger ~3–5 dB over musikken i fart
+const MIXK={musikk:1.0,motor:1.0};
 const BUSALIAS={master:'master',engine:'motor',motor:'motor',eng:'motor',sfx:'effekter',effekter:'effekter',fx:'effekter',amb:'miljo',miljo:'miljo','miljø':'miljo',ambience:'miljo',music:'musikk',musikk:'musikk',mus:'musikk',ui:'ui'};
 const VOL=Object.assign({},VOLDEF);
 function loadVol(){for(const k in VOLDEF){const v=LG('vol_'+k,VOLDEF[k]);VOL[k]=isN(v)?v:VOLDEF[k]}const m=LG('mul',null);if(m&&m.length===2){sfxMul=isN(m[0])?m[0]:1;musMul=isN(m[1])?m[1]:1}}
@@ -1433,8 +1534,9 @@ function mkS(ac,dest,offline){const S={ac,offline:!!offline,waves:{},shots:[],sr
  S.curve=mkCurve(.12);S.rect=mkRect();
  // master: ÉN kompressor (lim + begrensning) → myk klipper (før: glue + limiter)
  S.out=G(ac,1);S.mute=G(ac,1);S.out.connect(S.mute);S.mute.connect(dest||ac.destination);
- S.lim=ac.createDynamicsCompressor();S.lim.threshold.value=-14;S.lim.knee.value=8;S.lim.ratio.value=4;S.lim.attack.value=.004;S.lim.release.value=.2;
- S.pre=G(ac,VOL.master);S.make=G(ac,1.35);S.clip=ac.createWaveShaper();S.clip.curve=mkSoft();S.pre.connect(S.lim);S.lim.connect(S.make);S.make.connect(S.clip);S.clip.connect(S.out);
+ // FIKS3-FX: litt mildere (−14 dB/4:1 → −13 dB/3,5:1), så nitro og turtall slipper mer gjennom (målt: ut +0,1…0,9 dB ved nitro med −14/4)
+ S.lim=ac.createDynamicsCompressor();S.lim.threshold.value=-13;S.lim.knee.value=8;S.lim.ratio.value=3.5;S.lim.attack.value=.004;S.lim.release.value=.2;
+ S.pre=G(ac,VOL.master);S.make=G(ac,1.28);S.clip=ac.createWaveShaper();S.clip.curve=mkSoft();S.pre.connect(S.lim);S.lim.connect(S.make);S.make.connect(S.clip);S.clip.connect(S.out);
  S.an=null;
  // verden: busser → wIn → wGate (scene: løp/pause/meny) → wLP (sakte film, pause) → master
  S.wIn=G(ac,1);S.wGate=G(ac,1);S.wLP=BQ(ac,'lowpass',20000,.6);S.wIn.connect(S.wGate);S.wGate.connect(S.wLP);S.wLP.connect(S.pre);
@@ -1511,6 +1613,14 @@ function mkPE(S){const ac=S.ac,o={S,P:null};
  o.wh=osc(ac,'triangle',800);o.whg=G(ac,0);o.wh.connect(o.whg);o.whg.connect(o.out);
  // dieselknatter
  o.chp=BQ(ac,'bandpass',3200,1.4);o.cam=G(ac,0);o.cg=G(ac,0);o.nz.connect(o.chp);o.chp.connect(o.cam);o.pulSh.connect(o.cam.gain);o.cam.connect(o.cg);o.cg.connect(o.shift);
+ // FIKS3-FX: lastavhengig knurr – brun støy slippes i takt med tenningen, ETTER forvrengeren (forsvinner ikke i metningen)
+ o.grLp=BQ(ac,'lowpass',260,1.4);o.grAm=G(ac,0);o.grG=G(ac,0);o.bz.connect(o.grLp);o.grLp.connect(o.grAm);o.pulSh.connect(o.grAm.gain);o.grAm.connect(o.grG);o.grG.connect(o.shift);
+ // FIKS3-FX: eksosbrøl – sagtann på tenningsfrekvensen/2 gjennom egen metning og lavpass, parallelt med hovedkjeden (stiger med last og fart)
+ o.ex=osc(ac,'sawtooth',100);o.exSh=ac.createWaveShaper();o.exSh.curve=S.curve;o.exPre=G(ac,2.2);o.exLp=BQ(ac,'lowpass',700,1.1);o.exG=G(ac,0);o.ex.connect(o.exPre);o.exPre.connect(o.exSh);o.exSh.connect(o.exLp);o.exLp.connect(o.exG);o.exG.connect(o.shift);
+ // FIKS3-FX: nitro-brøl – ren sub (sinus + firkant ½ oktav under tenningen) og dyp, pulserende brun støy UTENFOR forvrengeren, så bassen faktisk stiger ≥ 8 dB
+ o.nsub=osc(ac,'sine',45);o.nsq=osc(ac,'square',45);o.nsqLp=BQ(ac,'lowpass',170,.9);o.nsG=G(ac,0);o.nsub.connect(o.nsG);o.nsq.connect(o.nsqLp);o.nsqLp.connect(o.nsG);
+ o.nrLp=BQ(ac,'lowpass',140,.9);o.nrAm=G(ac,0);o.nrG=G(ac,0);o.bz.connect(o.nrLp);o.nrLp.connect(o.nrAm);o.pulSh.connect(o.nrAm.gain);o.nrAm.connect(o.nrG);
+ o.nOut=G(ac,1);o.nsG.connect(o.nOut);o.nrG.connect(o.nOut);o.nOut.connect(o.out);
  o.send=G(ac,.08);o.out.connect(o.send);o.send.connect(S.rvW);
  o.st={ld:0,boost:0,nit:0,gear:null,thrHiT:0,liftT:9,popT:0,prevThr:0,type:null,RPM:0,twoT:0};o.tgt=0;
  o.g=mkGate([[o.out,S.bus.eng],[o.out,o.send]]);
@@ -1528,31 +1638,46 @@ function updPE(S,o,v,dt){if(o.st.type!==v.type)applyP(S,o,v.type);const ac=S.ac,
  const RPM=P.idle+(P.red-P.idle)*cl((rpm-.1)/.9,0,1.12);st.RPM=RPM;const f0=RPM/P.div,ff=f0*P.fire;
  T(o.on.frequency,f0,.012);T(o.off.frequency,f0,.012);T(o.pul.frequency,ff,.012);T(o.sub.frequency,ff*.5,.012);
  T(o.gOn.gain,.2+.8*ld);T(o.gOff.gain,.95-.6*ld);
- const drv=P.dr0+P.dr1*ld*(.45+.55*rpm)+nit*2.4+b*.6;T(o.pre.gain,drv);T(o.post.gain,.7/(.6+.18*drv));
- T(o.lp.frequency,Math.min(15000,(P.lp0+(P.lp1-P.lp0)*(.2+.45*ld+.35*rpm))*(1+nit*.5+b*.25)),.04);
+ // FIKS3-FX: sk = fart (0 ved ~45 km/t, 1 ved ~205 km/t) gir mer drive, lysere klang og høyere nivå; nitro metter mer, men etterforsterkningen
+ // regnes uten nitro-andelen (før: .7/(.6+.18·drv) åt opp ~2,4 dB av nitroløftet – en av grunnene til at nitro i løp bare ga +2…+5,6 dB bass)
+ const sk=cl((spd-12.5)/44.5,0,1);st.sk=sk;
+ const drv0=P.dr0+P.dr1*ld*(.45+.55*rpm)+b*.6+.7*sk*ld,drv=drv0+nit*2.4;T(o.pre.gain,drv);T(o.post.gain,.7/(.6+.18*drv0));
+ T(o.lp.frequency,Math.min(15000,(P.lp0+(P.lp1-P.lp0)*(.2+.45*ld+.35*rpm))*(1+nit*.5+b*.25+.45*sk)),.04);
  T(o.nbp.frequency,cl(ff*2.6,180,6000));T(o.nlv.gain,P.exN*(.12+.88*ld)*(.35+.65*rpm)*(1+nit));
  T(o.jd.gain,P.jit*(1-.75*cl(rpm,0,1))*(.6+.4*(1-ld)),.1);
  // begrenser – og «launch control» (to-trinns) når spilleren gasser under nedtellingen: stotter og smell i eksosen
  const two=!!v.hold&&thr>.7&&rpm>.78,lim=rpm>.975&&thr>.5&&!v.air,dd=two?.62:lim?.5:0;T(o.lfo.frequency,two?10.5+R()*2:P.lim,.02);T(o.gd.gain,dd,.008);T(o.gate.gain,1-dd,.008);
  if(two){st.twoT+=dt;st.popT-=dt;if(st.popT<=0){st.popT=.045+R()*.11;pop(S,o,R()<.22?1:.45+R()*.45,0)}}else st.twoT=0;
- T(o.ibp.frequency,900+2600*rpm);T(o.ig.gain,P.intake*thr*(.15+.85*rpm)*.6);
+ T(o.ibp.frequency,900+2600*rpm);T(o.ig.gain,P.intake*thr*(.15+.85*rpm)*(1.05+.5*sk)); // FIKS3-FX: innsug ~ +5 dB
+ // FIKS3-FX: knurr og eksosbrøl etter last, turtall og fart
+ T(o.grLp.frequency,cl(ff*1.4,90,700),.03);T(o.grG.gain,P.exN*1.1*ld*(.35+.65*cl(rpm,0,1))*(.7+.6*sk),.05);
+ T(o.ex.frequency,ff*.5,.012);T(o.exLp.frequency,Math.min(2400,ff*1.6+200*ld),.04);T(o.exG.gain,.16*(P.exN+.25)*(.15+.85*ld)*(.4+.6*cl(rpm,0,1))*(.6+.6*sk+.5*nit),.05);
  T(o.tw.frequency,1600+7200*b,.05);T(o.twg.gain,P.turbo*b*b*(.25+.75*thr)*.05,.05);T(o.thp.frequency,2500+4000*b,.05);T(o.tng.gain,P.turbo*b*(.3+.7*thr)*.09,.05);
- T(o.nhg.gain,nit*.1,.05);T(o.subG.gain,nit*.95,.03);T(o.sub.frequency,34+22*cl(rpm,0,1),.05);T(o.subLp.frequency,220+160*nit,.05);T(o.r1.gain,6+6*nit,.05); // FIKS2-FX: nitro gir mer bass og brøl
+ T(o.nhg.gain,nit*.13,.05);T(o.subG.gain,nit*.45,.03);T(o.sub.frequency,34+22*cl(rpm,0,1),.05);T(o.subLp.frequency,220+160*nit,.05);T(o.r1.gain,6+6*nit,.05); // FIKS2-FX: nitro gir mer bass og brøl
+ // FIKS3-FX: nitro-brølet (rent, etter forvrengeren): sub ½·tenning (oktavert ned under 70 Hz-grensa) + pulserende dyp støy
+ {let fs=ff*.5;while(fs>75)fs*=.5;T(o.nsub.frequency,fs,.02);T(o.nsq.frequency,fs,.02);T(o.nsG.gain,nit*.24,.04);T(o.nrG.gain,nit*.22*(.5+.5*ld),.04)}
  T(o.wh.frequency,RPM/60*(P.wT||8),.02);T(o.whg.gain,P.whine*.035*(.3+.7*ld)*cl(spd/10,0,1),.05);
  T(o.cg.gain,P.clatter*(.25+.5*(1-cl(rpm,0,1)))*.5,.05);T(o.chp.frequency,2600+1200*rpm);
- const vol=.42*P.vol*(.5+.3*ld+.2*cl(rpm,0,1))*(1+nit*.45)*(1+(v.hold?.18*thr:0))*(v.vol==null?1:v.vol);T(o.out.gain,vol,.04);o.tgt=vol;
+ // FIKS3-FX: nivået stiger med fart (×0,6 ved ≤45 km/t → ×1,26 ved 205 km/t; 80→200 km/t ≈ +4,5 dB) og nitro gir +4 dB (×1,6)
+ const vol=.42*P.vol*(.45+.33*ld+.22*cl(rpm,0,1))*(.6+.66*sk)*(1+nit*.6)*(1+(v.hold?.18*thr:0))*(v.vol==null?1:v.vol);T(o.out.gain,vol,.04);o.tgt=vol;
  // giring: kort kutt + smell
- const g=v.gear|0;if(st.gear!=null&&g!==st.gear){if(g>st.gear&&st.gear>0)shiftCut(S,o,t);else if(g<st.gear&&g>0&&thr<.4&&rpm>.35&&P.crackle)popBurst(S,o,2+(R()*2|0),.5)}st.gear=g;
+ const g=v.gear|0;if(st.gear!=null&&g!==st.gear){if(g>st.gear&&st.gear>0){shiftCut(S,o,t);if(thr>.4)bvaap(S,o,ff,1,.55+.45*ld)}else if(g<st.gear&&g>0){bvaap(S,o,ff,-1,.6);if(thr<.4&&rpm>.35&&P.crackle)popBurst(S,o,2+(R()*3|0),.5)}}st.gear=g;
  // gass-slipp: blow-off og smell i eksosen
  if(thr>.6){st.thrHiT+=dt;st.liftT=0}else st.liftT+=dt;
- if(st.prevThr>.55&&thr<.2&&st.thrHiT>.25){if(P.turbo&&b>.3)blowOff(S,o,b,false);if(rpm>.5&&P.crackle)popBurst(S,o,Math.round((2+R()*4)*P.crackle*rpm),.9);st.thrHiT=0}
- if(thr<.08&&rpm>.45&&st.liftT<2.2&&P.crackle){st.popT-=dt;if(st.popT<=0){st.popT=(.07+R()*.28)/(P.crackle*rpm);if(R()<.5)pop(S,o,R()<.12?1:.35+R()*.4,0)}}
+ // FIKS3-FX: tydeligere smell og knitring ved gass-slipp: flere smell, først et stort «bang», og etterknitring i ~2,5 s også i høyt gir (rpm > 0,35)
+ if(st.prevThr>.55&&thr<.2&&st.thrHiT>.25){if(P.turbo&&b>.3)blowOff(S,o,b,false);if(rpm>.4&&P.crackle){pop(S,o,1,.02);popBurst(S,o,Math.round((3+R()*5)*P.crackle*Math.max(.6,rpm)),1.1)}st.liftT=0;st.thrHiT=0}
+ if(thr<.12&&rpm>.35&&st.liftT<2.6&&P.crackle){st.popT-=dt;if(st.popT<=0){st.popT=(.05+R()*.22)/(P.crackle*Math.max(.5,rpm));if(R()<.62)pop(S,o,R()<.14?1:.35+R()*.45,0)}}
  st.prevThr=thr}
 function shiftCut(S,o,t){const g=o.shift.gain;try{g.cancelScheduledValues(t)}catch(e){}g.setValueAtTime(1,t);g.linearRampToValueAtTime(.15,t+.014);g.setValueAtTime(.15,t+.065);g.linearRampToValueAtTime(1,t+.12);
  if(o.P.turbo&&o.st.boost>.3)blowOff(S,o,o.st.boost*.6,true);if(o.P.crackle&&R()<.65)pop(S,o,.55,.03)}
-function pop(S,o,k,dt){const ac=S.ac;if(!budget(S,.5,.5))return;const t=ac.currentTime+.005+(dt||0),D=G(ac,(o&&o.P?o.P.vol:1)*.45),rs=G(ac,.2+k*.35);D.connect(S.bus.eng);D.connect(rs);rs.connect(S.rvW);
+function pop(S,o,k,dt){const ac=S.ac;if(!budget(S,.5,.5))return;const t=ac.currentTime+.005+(dt||0),D=G(ac,(o&&o.P?o.P.vol:1)*.62),rs=G(ac,.2+k*.35);D.connect(S.bus.eng);D.connect(rs);rs.connect(S.rvW);
  N(S,D,{t,ft:'bandpass',f:450+R()*900,q:.8,d:.03+.05*k,v:.55+.5*k});O(S,D,{t,f:105+R()*50,f2:38,d:.06+.1*k,v:.45+.6*k});N(S,D,{t,ft:'highpass',f:2600,d:.012,v:.3*k});
  if(k>.8)N(S,D,{t,ft:'lowpass',f:900,f2:120,d:.28,v:.9,brown:true});cleanup(S,[D,rs],.6+(dt||0))}
+/* FIKS3-FX: «bvaap» ved girskift – kort, rå sagtann på tenningsfrekvensen som faller (opp) eller stiger (ned, mellomgass), med filtersveip og dunk */
+function bvaap(S,o,ff,dir,k){const ac=S.ac;if(!budget(S,.5,.3))return;const t=ac.currentTime+.004,D=G(ac,(o&&o.P?o.P.vol:1)*.5*k);D.connect(S.bus.eng);
+ const f0=Math.max(40,ff*(dir>0?1.02:.78)),f1=Math.max(30,ff*(dir>0?.7:1.12));
+ O(S,D,{t,type:'sawtooth',f:f0,f2:f1,sd:.11,d:.14,v:.55,at:.006,lp:2600,lp2:480,q:2.2});O(S,D,{t,type:'square',f:f0*.5,f2:f1*.5,sd:.11,d:.12,v:.22,lp:500});
+ N(S,D,{t,ft:'lowpass',f:420,d:.1,v:.4,brown:true});cleanup(S,[D],.4)}
 function popAt(S,x,y,k,dt){const ch=shot(S,x,y,.5,.6,.25);if(!ch)return;const D=ch.n,t=ch.t+(dt||0);N(S,D,{t,ft:'bandpass',f:500+R()*800,q:.8,d:.03+.05*k,v:.6+.4*k});O(S,D,{t,f:100+R()*40,f2:38,d:.06+.1*k,v:.5+.5*k})}
 function popBurst(S,o,n,spread){for(let i=0;i<n;i++)pop(S,o,R()<.15?1:.3+R()*.5,R()*spread)}
 function blowOff(S,o,b,short){const ac=S.ac;if(!budget(S,.5,.8))return;const P=o.P,t=ac.currentTime+.01,D=G(ac,.36*b*(P.turbo||1));D.connect(S.bus.eng);const d=short?.16:.45+.2*b;
@@ -2025,7 +2150,7 @@ function frame(dt){if(!live())return;const ac=S.ac;if(ac.state!=='running')retur
   const ws=isN(pv.wheelspin)?pv.wheelspin:(d.gear>0&&d.thr>.6&&spd<14?cl((d.slip-.25)*2,0,1):0);
   WD.on=true;gTick(WD.gt,true,0);updWorld(S,WD,{slip:d.slip,drift:isN(pv.driftAng)?pv.driftAng:(pv.drift||0),speed:spd,thr:d.thr,surf,air,wheelspin:ws},dt)}
  else{if(PE.tgt>0){PE.out.gain.setTargetAtTime(0,t,.15);PE.tgt=0}if(WD.on){updWorld(S,WD,{slip:0,speed:0,thr:0},dt);WD.on=false}}
- S.musDuck.gain.setTargetAtTime(crashDuck*(1-.1*engLoud),t,S.duckT>0?.03:.25);S.engDuck.gain.setTargetAtTime(S.duckT>.2?.8:1,t,.05);
+ S.musDuck.gain.setTargetAtTime(crashDuck*(1-.1*engLoud)*(1-.4*(PE.st.nit||0)),t,S.duckT>0?.03:.25); // FIKS3-FX: nitro trykker musikken −4,4 dB, så brølet ikke bare presses ned av masterkompressorenS.engDuck.gain.setTargetAtTime(S.duckT>.2?.8:1,t,.05);
  // AI-motorer: de nærmeste racerbilene (antall etter kvalitet). I racingbygget bare W.racers.
  const cand=[];const L=!engOn?[]:W.raceUI?(inRaceWorld()?(W.racers||[]):[]):(W.vehicles||[]),cam=W.cam||{x:0,y:0};
  for(let i=0;i<L.length;i++){const v=L[i];if(!v||v===pv||v.wrecked||v._dead||!isN(v.x))continue;const h=H.get(v);const act=(h&&W.t-h.t<.6)||v.car||v.racer||(v.driver&&v.driver!=='player');if(!act)continue;if(v.engine!=null&&v.engine<=0&&!v.car)continue;
@@ -2110,6 +2235,8 @@ const api={
    if(sc==='race'){for(let i=0;i<avs.length;i++){const v={x:W.cam.x+Math.cos(t*.6+i)*(10+i*8),y:W.cam.y+Math.sin(t*.6+i)*(10+i*8),vx:0,vy:0};updAV(T,avs[i],v,{type:['v8','i4turbo','boxer','v12','rotary','diesel','v8'][i%7],rpm:.5+.4*Math.sin(t*1.3+i),thr:.8,nitro:false})}}
    if(sc==='race'||sc==='music'||sc==='pause'){if(!m.theme){musPlay(T,m,o.theme||'løp')}m.target=o.I==null?.9:o.I;musTick(T,m,step);if(o.gates!==false)musGates(T,m,step)}
    if(sc==='pause'){if(!T._p&&t>=(o.at||1.5)){T._p=1;T.prevScene='race';T.scene='pause';applySceneNow('pause',false,T)}if(T._p===1&&t>=(o.resume||3)){T._p=2;T.prevScene='pause';T.scene='race';applySceneNow('race',false,T)}gTick(T.gWorld,SCN[T.scene].w>0,step,.5)}
+   // FIKS3-FX: 'cruise' = jevn fart/turtall (som i løp på langstrekning), nitro mellom o.n0 og o.n1 s; o.raw: kompressoren av (måler motoren alene)
+   if(sc==='cruise'){if(o.raw&&!T._raw){T._raw=1;T.lim.threshold.value=0;T.lim.ratio.value=1;T.make.gain.value=1}const nit=!!o.nitro&&t>=(o.n0==null?1:o.n0)&&t<(o.n1==null?2:o.n1);updPE(T,pe,{type,rpm:o.rpm==null?.86:o.rpm,thr:o.thr==null?1:o.thr,gear:o.gear||5,nitro:nit,speed:o.speed==null?50:o.speed},step)}
    if(sc==='launch'){const c=t%2.5,thr=c<1.6?1:0,rpm=c<1.6?Math.min(.9,.13+.87*Math.min(1,c*3)):Math.max(.13,.9-(c-1.6)*2);updPE(T,pe,{type,rpm,thr,gear:1,speed:0,hold:c<2.3},step)}
    if(o.gates!==false)gates(step);
    if(sc==='finish'&&t===0)finishS(T,o.pos||1);if(sc==='fanfare'&&t===0)fanfareS(T);if(sc==='perfect'&&t===0)perfectS(T);
@@ -2279,6 +2406,9 @@ function physZ(v,lv){const ra=v.air?null:rampAt(v);
 function steerLim(S,sp){return Math.min(S.steer,S.mu*GR*S.wb/Math.max(1,sp*sp)*(S.race?1.15:1.1)+(S.race?.24:.15))}
 function gearTop(S,g){return S.vmax*Math.pow(g/S.gears,S.gexp||.78)*1.04}
 VK.gearTop=gearTop;
+// FIKS3: største styreutslag bilen faktisk får (samme regel som i physVeh) – AI-en regner styringen mot denne, ellers fikk den bare ~45 % av utslaget den ba om i fart og bar ut i svingene
+function steerMax(v,S,sp){let sm=v.ai||v.rawSteer?S.steer:steerLim(S,sp);if(!v.ai&&abs(v.drift)>.08)sm=Math.max(sm,Math.min(S.steer,abs(v.drift)+.14));return sm}
+VK.steerMax=steerMax;
 function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip=0;return}const S=v.spec,ct=v.ctrl||NOC;
  let thr=ct.throttle||0,brk=ct.brake||0,hand=!!ct.hand;
  if(!v.driver||v.wrecked){thr=0;brk=0;hand=true}
@@ -2314,11 +2444,11 @@ function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip
   if(v.wheelspin>.05||air)rpm01+=(1-rpm01)*Math.max(v.wheelspin*.85,air?driveIn*.7:0);
   if(g===1)rpm01=Math.max(rpm01,.14+.5*driveIn*(1-rpm01));
   const vcap=S.vmax*(nit?(S.nitroV||1.16):1.02)*(1+.08*clamp(v.draft||0,0,1));
-  if(vx<vcap){const Fp=pw/Math.max(avx,S.vlo)*(.82+.3*Math.sin(Math.PI*clamp(rpm01,0,1))),Fcap=m*GR*(S.tq||3)*gearTop(S,1)/top*(S.race?pw/S.P:1);Fd=driveIn*Math.min(Fp,Fcap)
+  if(vx<vcap){const Fp=pw/Math.max(avx,S.vlo)*(.82+.3*Math.sin(Math.PI*clamp(rpm01,0,1))),Fcap=m*GR*(S.tq||3)*gearTop(S,1)/top*(S.race?pw/S.P:1);Fd=driveIn*Math.min(Fp,Fcap,S.lg?m*GR*S.lg*(pw/S.P):1e9) // FIKS3: S.lg = trekkraft-tak i g (Bolt: firehjulstrekken vant ellers hver start)
    // FIKS2: momenttaket skaleres med det samme som effekten (nitro, turbotrykk, gummistrikk, skade) – før ga nitro nesten ingenting fordi momenttaket alltid bandt
    // slipstrøm og nitro gir et direkte, tydelig dytt (arkade) i tillegg – dekkgrepet begrenser ikke det
    if(S.race&&!air&&vx>0){let Fx=0;if(v.draft>.05&&driveIn>.3&&avx>12)Fx+=m*(W.draftPush!=null?W.draftPush:1.8)*v.draft*driveIn;
-    if(nit&&driveIn>.3)Fx+=m*(W.nitroPush!=null?W.nitroPush:2.6)*driveIn*clamp(avx/8,0,1);
+    if(nit&&driveIn>.3)Fx+=m*((W.nitroPush!=null?W.nitroPush:2.6)+(W.nitroKick!=null?W.nitroKick:4.5)*(v.boostKick||0))*driveIn*clamp(avx/8,0,1); // FIKS3: nitrostart = kort ekstra spark (v.boostKick 1→0 på ~0,6 s)
     if(Fx>0){tmpF.x=c*Fx;tmpF.y=s*Fx;B.applyForceToCenter(tmpF,false)}}}
   else if(S.race)rpm01=Math.min(rpm01,1)+Math.sin(W.t*70)*.02;
   if(v.shiftT>0){v.shiftT-=DT;Fd*=.2}}
@@ -2330,7 +2460,7 @@ function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip
  // gass-slipp fra høyt turtall: smell i eksosen
  if(S.race&&alive){if((v._pthr||0)>.6&&thr<.15&&v.rpm>.5&&Math.random()<.7)W.event('backfire',v.x,v.y,20,{veh:v});v._pthr=thr}
  // styring
- let sMax=v.ai||v.rawSteer?S.steer:steerLim(S,sp);if(!v.ai&&abs(v.drift)>.08)sMax=Math.max(sMax,Math.min(S.steer,abs(v.drift)+.14));
+ const sMax=steerMax(v,S,sp);
  const tgt=clamp(ct.steer||0,-1,1)*sMax+v.steerBias*(v.driver?1:0);
  const rate=(v.ai?2.4:S.race?4.2:3.6)*(abs(tgt)<abs(v.delta)?1.5:1);v.delta+=clamp(tgt-v.delta,-rate*DT,rate*DT);
  // aerodynamikk (slipstrøm senker luftmotstanden)
@@ -2340,7 +2470,8 @@ function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip
  const mS=m/4,tr2=S.track/2,rain=W.weather?Math.max(W.weather.rain||0,(W.weather.wet||0)*.7):0,muBase=S.mu*v.surfMu*(1-.22*rain)*(v.gripMul||1);
  const dTot=abs(Fd)>0?Fd:0,dF=dTot*S.drive[0]/2,dR=dTot*S.drive[1]/2;
  const brakeMax=brakeIn*m*GR*S.mu*S.brake*1.1;
- const longT=m*v.ax*S.h/S.wb/2,latT=m*v.ay*S.h/S.track/2,dfz=(S.df||0)*sp*sp/4;
+ // FIKS3: under gass flyttes bare 60 % av vekta bakover (W.accelWT) – forhjulstrekkeren taper ikke starten og bakhjulsbilene får ikke gratis grep; nedbremsing har full vektoverføring
+ const longT=m*v.ax*S.h/S.wb/2*(S.race&&v.ax>0?(W.accelWT!=null?W.accelWT:.6):1),latT=m*v.ay*S.h/S.track/2,dfz=(S.df||0)*sp*sp/4;
  const isPl=v.driver==='player',As=W.assist||{},tcs=S.tcs||(isPl&&As.antispinn===true)||(v.driver==='ai'&&S.race&&v.aiTcs!==false);
  const Cr=1.3+(S.driftC||0),Bk=S.Bk||14;
  // drift-modus (P1-4): spilleren i drift-løp får redusert bakgrep i sladd, vinkelhold og fartshold i stedet for stabilitetshjelp
@@ -2350,6 +2481,11 @@ function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip
   const want=sp>7.5&&(hand||(!inD&&abs(st)>.5&&sp>10)||(inD&&dTgt>.16)||(ab>.16&&dU>-.2));
   v.driftK=(v.driftK||0)+((want?1:0)-(v.driftK||0))*(want?.14:.05);rgK=1-(DTn.grip!=null?DTn.grip:.4)*v.driftK-(hand?.12:0);v.driftOn=v.driftK>.35&&ab>.1}
  else{v.driftK=0;v.driftOn=false}
+ // FIKS3: lett hekkskrens på gassen ut av svingene (spilleren, ikke drift-modus): bakgrepet slipper litt med mye gass og sidekraft – stabilitetshjelpen fanger den. W.exitSlide (0,1) = styrke, 0 = av
+ let exK=0;if(isPl&&S.race&&!dm&&!hand&&v.gear>0&&sp>9&&sp<S.vmax*.85){const lu=clamp(abs(v.ay)/(S.mu*GR),0,1);exK=(W.exitSlide!=null?W.exitSlide:.05)*(.2+.8*S.drive[1])*clamp((thr-.75)/.25,0,1)*clamp((lu-.4)/.4,0,1)*clamp(1-abs(v.drift)/.2,0,1);rgK*=1-exK}
+ v.exitK=exK;
+ // FIKS3: med stabilitetshjelp (ikke drift-modus) får spilleren et mildere bakdekk-fall etter grensen (Sabel/Hammer snurret ellers rundt for en middels sjåfør)
+ const CrU=isPl&&S.race&&!dm&&As.stabilitet!==false?Math.min(Cr,1.3+(W.stabCrCap!=null?W.stabCrCap:.24)):Cr;
  const px=B.getPosition().x,py=B.getPosition().y;let slipMax=0,spin=0;
  for(let i=0;i<4;i++){const front=i<2,lx=front?S.wbF:-S.wbR,side=(i&1)?1:-1,ly=side*tr2;
   const d=front?v.delta:0,cd=cos(d),sd=sin(d);
@@ -2363,19 +2499,26 @@ function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip
    else{Fx=clamp(-u*mS/DT*.5,-Fmax,Fmax);Fy=clamp(-q*mS/DT*.5,-Fmax,Fmax)}}
   else{let Fl=front?dF:dR;
    const ua=Math.max(abs(u),1.2),al=Math.atan2(q,ua);
-   let Fy0=-sgn(al)*Fmax*Math.sin((front?1.3:Cr)*Math.atan(Bk*abs(al)));
+   let Fy0=-sgn(al)*Fmax*Math.sin((front?1.3:CrU)*Math.atan(Bk*abs(al)));
    const kill=abs(q)*mS/DT*.55;if(abs(Fy0)>kill)Fy0=sgn(Fy0)*kill;
    // antispinn (FIKS2): holder igjen drivkraften så dekket beholder sidegrepet det trenger (friksjonssirkelen) – med mer moment spant bakhjulsbilene ellers ut av svingene
-   if(tcs){const cap=Math.max(Fmax*.3,Math.sqrt(Math.max(0,Fmax*Fmax-Fy0*Fy0*.92))*.94);if(abs(Fl)>cap)Fl=sgn(Fl)*cap}
+   const FmL=front&&Fl>0&&S.fwdT?Fmax*S.fwdT:Fmax; // FIKS3: forhjulstrekk får mer trekkgrep (S.fwdT) – ellers tapte hot hatchen 1–2 s på starten
+   if(tcs){const cap=Math.max(FmL*.3,Math.sqrt(Math.max(0,FmL*FmL-Fy0*Fy0*.92))*.94);if(abs(Fl)>cap)Fl=sgn(Fl)*cap}
    if(brakeMax>0){let fb=brakeMax*(front?.62:.38)/2;fb=Math.min(fb,Fmax*.97);Fl+=-sgn(u)*Math.min(fb,abs(u)*mS/DT)}
    const rr=S.rr*Fz*v.surfRR*(flat?5:1);Fl+=-sgn(u)*Math.min(rr,abs(u)*mS/DT);
-   if(abs(Fl)>Fmax){const ex=clamp(abs(Fl)/Fmax-1,0,1.5)/1.5;Fl=sgn(Fl)*Fmax*(.9-.12*ex);Fy0*=S.race?(.66-.3*ex):.45;slip=Math.min(1,.45+ex*.5+abs(u)*.01);if(!front)spin=Math.max(spin,.35+ex*.65)}
-   else{const rem=Math.sqrt(Fmax*Fmax-Fl*Fl);if(abs(Fy0)>rem)Fy0=sgn(Fy0)*rem}
+   if(abs(Fl)>FmL){const ex=clamp(abs(Fl)/FmL-1,0,1.5)/1.5;Fl=sgn(Fl)*FmL*(.9-.12*ex);Fy0*=S.race?(.66-.3*ex):.45;slip=Math.min(1,.45+ex*.5+abs(u)*.01);if(!front)spin=Math.max(spin,.35+ex*.65)}
+   else{const rem=Math.sqrt(Math.max(0,Fmax*Fmax-Math.min(Fl*Fl,Fmax*Fmax*.9)));if(abs(Fy0)>rem)Fy0=sgn(Fy0)*rem}
    Fx=Fl;Fy=Fy0;const aa=abs(al);if(aa>.16)slip=Math.max(slip,Math.min(1,(aa-.16)*2.2)*Math.min(1,abs(u)/7))}
   v.wslip[i]=slip;if(slip>slipMax)slipMax=slip;
   const bx=Fx*cd-Fy*sd,by=Fx*sd+Fy*cd;
   tmpF.x=bx*c-by*s;tmpF.y=bx*s+by*c;tmpP.x=px+lx*c-ly*s;tmpP.y=py+lx*s+ly*c;B.applyForce(tmpF,tmpP,false)}
  v.slipMax=slipMax;v.slip=slipMax;
+ // FIKS3: fartsfølelse – data til FX/render/lyd (se notes/race-api.md): vektoverføring, fjærende karosseri, glattet sladd, nitrorykk
+ if(S.race){v.loadF=clamp(-v.ax/(GR*1.2),-1,1);v.loadL=clamp(v.ay/(GR*1.3),-1,1);
+  const pT=clamp(-v.ax*.0042,-.055,.055),rT=clamp(v.ay*.0036,-.05,.05);v.pitchV=(v.pitchV||0)+((pT-(v.pitch||0))*90-(v.pitchV||0)*9)*DT;v.pitch=(v.pitch||0)+v.pitchV*DT;
+  v.rollV=(v.rollV||0)+((rT-(v.roll||0))*110-(v.rollV||0)*11)*DT;v.roll=(v.roll||0)+v.rollV*DT;
+  const sf=clamp(Math.max(slipMax*clamp(sp/8,0,1),v.wheelspin,(abs(v.drift)-.06)*3*clamp(sp/10,0,1)),0,1);v.slipFx=(v.slipFx||0)+(sf-(v.slipFx||0))*(sf>(v.slipFx||0)?.35:.08);
+  if(v.boostKick>0)v.boostKick=Math.max(0,v.boostKick-DT*1.7)}
  const pws=v.wheelspin;v.wheelspin+=(spin-v.wheelspin)*(spin>v.wheelspin?.3:.08);
  if(S.race&&pws<.35&&v.wheelspin>=.35&&sp<14)W.event('burnout',v.x,v.y,20,{veh:v});
  // humpete underlag (krater, ruinhaug)
@@ -2392,7 +2535,10 @@ function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip
  // FIKS2: AI-racere får samme stabilitetshjelp (bakhjulsbilene spant ellers ut i de store motorveisvingene); driftkongen får litt mer slark
  const aiSt=v.driver==='ai'&&S.race&&v.aiStab!==false;
  if((isPl&&As.stabilitet!==false||aiSt)&&!v.wrecked&&!dm){if(hand)v.handT=0;else v.handT=(v.handT||0)+DT;
-  if(v.handT>.8&&sp>4&&v.gear>0){let wt=vx*Math.tan(v.delta)/S.wb;const wl=S.mu*GR/sp*1.05;wt=clamp(wt,-wl,wl);const ex=w-wt,th=aiSt?.16+(v.racer&&v.racer.ST&&v.racer.ST.drift?(S.drift||0)*.5*thr:0):.22+(S.race?(S.drift||0)*.9*thr:0);if(abs(ex)>th){B.applyTorque(-sgn(ex)*Math.min(abs(ex)-th,1.5)*B.getInertia()*(S.race?5.5:7),false)}}}
+  // FIKS3: AI-en «krabbet» ut av svingene med 4–8° sladd og full gass (antispinnen kuttet drivkraften så lenge bakdekkene gled) – lett vinkelretting når sladden er mer enn den trenger
+  if(aiSt&&v.handT>.5&&sp>8&&v.gear>0&&!(v.racer&&v.racer.ST&&v.racer.ST.drift&&abs(v.drift)<.25)){const b=v.drift,ex=abs(b)-(W.aiSlipDb!=null?W.aiSlipDb:.045);if(ex>0)B.applyTorque(sgn(b)*Math.min(ex,.25)*B.getInertia()*(W.aiSlipK!=null?W.aiSlipK:7)*clamp(thr*1.5,.4,1),false)}
+  // FIKS3: stabilitetshjelpen tillot opptil 0,6 rad/s ekstra giring på gass for bakhjulsbilene (Hammer/Sabel) – nå høyst W.stabDriftCap (0,22)·0,9
+  if(v.handT>.8&&sp>4&&v.gear>0){let wt=vx*Math.tan(v.delta)/S.wb;const wl=S.mu*GR/sp*1.05;wt=clamp(wt,-wl,wl);const ex=w-wt,th=aiSt?.16+(v.racer&&v.racer.ST&&v.racer.ST.drift?(S.drift||0)*.5*thr:0):.22+(S.race?Math.min(S.drift||0,W.stabDriftCap!=null?W.stabDriftCap:.22)*.9*thr:0);if(abs(ex)>th){B.applyTorque(-sgn(ex)*Math.min(abs(ex)-th,1.5)*B.getInertia()*(S.race?5.5:7),false)}}}
 }
 
 /* ---------------- skade ---------------- */
@@ -3353,19 +3499,19 @@ W.RC=RC;W.racers=[];
 // P = effekt ved hjul (W), vmax (m/s), mu = dekkgrep, drive = [andel foran, bak], driftC = hvor lett bakenden slipper (0..0,5), tq = maks trekkraft i 1. gir (g)
 W.CARS=[
  {id:'spire',navn:'Spire GTi',klasse:'Hot hatch',pris:0,motor:'i4turbo',beskr:'Kvikk forhjulstrekker. Lett å kjøre, griper som en terrier.',
-  len:4.1,wid:1.8,mass:1180,P:195e3,vmax:60,mu:1.15,drive:[1,0],driftC:0,tq:1.08,turbo:true,gears:6,redline:7000,steer:.62,h:.5,wbF:1.08,wbR:1.44,rg:1.0,brake:1.1,hp:110,tough:1.5,df:0,
+  len:4.1,wid:1.8,mass:1180,P:182e3,vmax:60,mu:1.15,drive:[1,0],driftC:0,tq:1.08,turbo:true,gears:6,redline:7000,steer:.62,h:.47,wbF:1.04,wbR:1.48,rg:1.0,brake:1.1,hp:110,tough:1.5,df:0,
   form:'hatch',farger:['#e8402a','#f2f2f2','#2f6fe0','#ffcf2a','#1d1d1f'],look:{stripe:'dobbel',col2:'#ffffff',spoiler:'lav',lamp:'firkant',tail:'firkant'},exhaust:[{x:-2.05,y:.45}]},
  {id:'bolt',navn:'Bolt Rallye R4',klasse:'Rallybil',pris:18000,motor:'boxer',beskr:'Firehjulstrekk og boxermotor. Elsker grus, sladd og hopp.',
-  len:4.3,wid:1.85,mass:1290,P:225e3,vmax:62,mu:1.17,drive:[.45,.55],driftC:.14,tq:1.15,turbo:true,gears:6,redline:7600,steer:.62,h:.52,wbF:1.32,wbR:1.3,rg:1.02,brake:1.12,hp:130,tough:1.8,df:.15,loose:1.12,
+  len:4.3,wid:1.85,mass:1310,P:205e3,vmax:60,mu:1.17,drive:[.4,.6],driftC:.14,tq:1.15,lg:.85,turbo:true,gears:6,redline:7600,steer:.62,h:.52,wbF:1.32,wbR:1.3,rg:1.02,brake:1.12,hp:130,tough:1.8,df:.15,loose:1.12,
   form:'rally',farger:['#1e5bd8','#f4f4f4','#ffb000','#d8262a'],look:{stripe:'rally',col2:'#ffd23a',col3:'#111',spoiler:'vinge',lamp:'rund',tail:'firkant',lightPod:true,roofScoop:true},exhaust:[{x:-2.15,y:-.55}]},
  {id:'hammer',navn:'Hammer V8 Bandit',klasse:'Muskelbil',pris:26000,motor:'v8',beskr:'Tung, rå og høylytt. Bakhjulsspinn når du bare tenker på gass.',
-  len:4.85,wid:1.96,mass:1640,P:345e3,vmax:70,mu:1.07,drive:[0,1],driftC:.3,tq:1.0,turbo:false,gears:5,redline:6300,steer:.58,h:.53,wbF:1.5,wbR:1.42,rg:.98,brake:1.0,hp:150,tough:2.1,df:0,
+  len:4.85,wid:1.96,mass:1640,P:370e3,vmax:70,mu:1.13,drive:[0,1],driftC:.3,tq:1.0,turbo:false,gears:5,redline:6300,steer:.58,h:.53,wbF:1.5,wbR:1.42,rg:.98,brake:1.0,hp:150,tough:2.1,df:0,
   form:'muscle',farger:['#111214','#c81d25','#f2b705','#2a6e3a','#e8e8e8'],look:{stripe:'dobbel',col2:'#f4f4f4',spoiler:'and',lamp:'rund',tail:'bar',scoop:true},exhaust:[{x:-2.42,y:-.5},{x:-2.42,y:.5}]},
  {id:'kaze',navn:'Kaze RX',klasse:'Lett sportsbil',pris:22000,motor:'rotary',beskr:'Fjærlett med wankelmotor som hyler til 9000. Kjøres med fingerspissene.',
-  len:4.3,wid:1.78,mass:1140,P:205e3,vmax:64,mu:1.13,drive:[0,1],driftC:.2,tq:.85,turbo:false,gears:6,redline:9000,steer:.62,h:.46,wbF:1.25,wbR:1.25,rg:1.02,brake:1.15,hp:110,tough:1.5,df:.1,
+  len:4.3,wid:1.78,mass:1140,P:215e3,vmax:64,mu:1.14,drive:[0,1],driftC:.2,tq:.85,turbo:false,gears:6,redline:9000,steer:.62,h:.46,wbF:1.25,wbR:1.25,rg:1.02,brake:1.15,hp:110,tough:1.5,df:.1,
   form:'rotary',farger:['#f7c600','#e8e8e8','#c0182a','#3a3f47','#2dbf8f'],look:{stripe:'side',col2:'#1a1a1a',spoiler:'hoy',lamp:'smal',tail:'bar'},exhaust:[{x:-2.15,y:.4}]},
  {id:'sabel',navn:'Sabel S15 Drift',klasse:'Drift-bil',pris:30000,motor:'i4turbo',beskr:'Bygget for sideveis fart. Stor turbo, låst diff og vinkel for dager.',
-  len:4.45,wid:1.86,mass:1240,P:270e3,vmax:66,mu:1.1,drive:[0,1],driftC:.46,tq:1.0,turbo:true,gears:6,redline:7800,steer:.7,h:.48,wbF:1.32,wbR:1.32,rg:.97,brake:1.08,hp:120,tough:1.7,df:.05,hbMu:.72,
+  len:4.45,wid:1.86,mass:1240,P:300e3,vmax:66,mu:1.14,drive:[0,1],driftC:.46,tq:1.0,turbo:true,gears:6,redline:7800,steer:.7,h:.48,wbF:1.32,wbR:1.32,rg:.97,brake:1.08,hp:120,tough:1.7,df:.05,hbMu:.72,
   form:'drift',farger:['#ff4fa3','#7d3cff','#18c3e8','#f2f2f2','#121212'],look:{stripe:'flamme',col2:'#121212',spoiler:'hoy',lamp:'smal',tail:'bar',vents:true},exhaust:[{x:-2.25,y:.55}]},
  {id:'nordlys',navn:'Nordlys GT8',klasse:'Grand tourer',pris:52000,motor:'v8',beskr:'Biturbo V8 og lang akselavstand. Stabil i høy fart, brutal ut av svingene.',
   len:4.75,wid:1.98,mass:1560,P:410e3,vmax:79,mu:1.17,drive:[0,1],driftC:.18,tq:1.0,turbo:true,gears:7,redline:7000,steer:.58,h:.47,wbF:1.48,wbR:1.42,rg:1.0,brake:1.2,hp:140,tough:1.9,df:.35,
@@ -3397,7 +3543,7 @@ W.carSpec=function(carId,up){const C=W.CAR[carId]||W.CARS[0],m=lvl(up,'motor'),t
   wbF:C.wbF,wbR:C.wbR,h:C.h*(1-.08*f),steer:C.steer*(1+.03*f),brake:C.brake*(1+.03*d+.02*w),drive:C.drive.slice(),gears:C.gears,hp:C.hp,tough:C.tough,cap:2,fuel:999,
   boom:1.4,shift:C.motor==='diesel'?.22:.1-.012*f,tcs:false,cols:C.farger,turbo:C.turbo||t>0,driftC:C.driftC,drift:clamp(C.driftC*2.2,0,1),tq:C.tq*(1+.04*m+.04*t)*(1+.03*w),
   Bk:14+f*1.2+d*.6,df:(C.df||0)*(1+.15*f),redline:C.redline,idle:C.idle||900,nitroP:.42+.13*n,nitroDrain:1/(2.8+n*.9),exhaust:C.exhaust,
-  tireW:(C.tireW||.3)+d*.012,tireL:.72,stance:(C.stance||0)+f*.01,hbMu:C.hbMu||.78,rim:'#aab0b6',loose:C.loose||1};
+  tireW:(C.tireW||.3)+d*.012,tireL:.72,stance:(C.stance||0)+f*.01,hbMu:C.hbMu||.78,rim:'#aab0b6',loose:C.loose||1,fwdT:C.drive[0]>.7?(C.fwdT||1.1):0,lg:C.lg||0};
  {const K=W.SPEEDK;S.vmax*=K.v;S.P*=K.P;S.tq*=K.tq;S.mu*=K.mu;S.df+=S.mass*K.dfA;S.gexp=K.gexp;S.nitroP*=K.nitro;S.nitroV=K.nitroV;S.shift*=.7;S.Bk*=1.05;
   // FIKS2 «rått raskt»: momenttaket var så lavt at effekten nesten aldri betydde noe (Falk 530 kW var bare 6 % raskere enn Spire).
   // Nå er bilen effektbegrenset over ca. K.tqX (andel av hvert girs toppfart), momentbegrenset under. Bilens egen tq gir litt karakter.
@@ -3429,10 +3575,28 @@ function prepLine(src){if(!src||src.length<2)return null;let raw=src.map(p=>({x:
  const cx=new Float32Array(N),cy=new Float32Array(N),nx=new Float32Array(N),ny=new Float32Array(N),hw=new Float32Array(N),o=new Float32Array(N),W2=new Float32Array(N);
  for(let i=0;i<N;i++){cx[i]=P[i].x;cy[i]=P[i].y;W2[i]=P[i].w}
  for(let i=0;i<N;i++){const a=P[at(i-1)],b=P[at(i+1)];let tx=b.x-a.x,ty=b.y-a.y;const l=hyp(tx,ty)||1;tx/=l;ty/=l;nx[i]=-ty;ny[i]=tx;hw[i]=Math.max(.3,P[i].w/2-1.9)}
+ // FIKS3: faste ting langs banen (lyktestolper, trær, skilt, hydranter …) – linja holder avstand til dem (AI-en klippet lyktestolper i 190 km/t)
+ const lo=new Float32Array(N),hi=new Float32Array(N);for(let i=0;i<N;i++){lo[i]=-hw[i];hi[i]=hw[i]}
+ try{const PR=W.VK&&W.VK.props;if(PR&&PR.length){const G=new Map(),cs=8,key=(x,y)=>Math.floor(x/cs)*65536+Math.floor(y/cs);
+   for(const r of PR){if(r.state==='gone'||r.state==='broken'||!r.D||!(r.D.st||r.D.r))continue;const k=key(r.x,r.y);let b=G.get(k);if(!b)G.set(k,b=[]);b.push(r)}
+   for(let i=0;i<N;i++){const x=cx[i],y=cy[i],R=P[i].w/2+3;for(let gx=Math.floor((x-R)/cs);gx<=Math.floor((x+R)/cs);gx++)for(let gy=Math.floor((y-R)/cs);gy<=Math.floor((y+R)/cs);gy++){const b=G.get(gx*65536+gy);if(!b)continue;
+     for(const r of b){const dx=r.x-x,dy=r.y-y,al=-dx*ny[i]+dy*nx[i];if(abs(al)>3.1)continue;const q=dx*nx[i]+dy*ny[i],rr=(r.D.r||.4)+(W.aiPropGap!=null?W.aiPropGap:2.1);if(abs(q)>R)continue;
+      if(q>0)hi[i]=Math.min(hi[i],q-rr);else lo[i]=Math.max(lo[i],q+rr)}}
+    if(lo[i]>hi[i]){const m=(lo[i]+hi[i])/2;lo[i]=hi[i]=clamp(m,-hw[i],hw[i])}}
+   }}catch(e){console.error(e)}
+ // FIKS3: ramper i en kurve kjøres rundt (flyturen går rett fram og ender i sperringa); ramper på rett strekke hoppes
+ try{const T=W.track;if(T&&T.ramps&&src===T.line){const ang=(i,j)=>{const a1=Math.atan2(cy[at(i+1)]-cy[at(i-1)],cx[at(i+1)]-cx[at(i-1)]),a2=Math.atan2(cy[at(j+1)]-cy[at(j-1)],cx[at(j+1)]-cx[at(j-1)]);let d=a2-a1;while(d>Math.PI)d-=TAU;while(d<-Math.PI)d+=TAU;return d};
+   for(const r of T.ramps){let i0=-1,bd=1e9;for(let i=0;i<N;i++){const d=hyp(cx[i]-r.x,cy[i]-r.y);if(d<bd){bd=d;i0=i}}if(i0<0||bd>P[i0].w/2+3)continue;
+    const n=Math.round(70/DS),kk=abs(ang(i0,closed?i0+n:Math.min(N-2,i0+n)))/70;r.curveK=kk;if(kk<.0015){r.aiJump=true;continue}r.aiJump=false;
+    const qr=(r.x-cx[i0])*nx[i0]+(r.y-cy[i0])*ny[i0],ext=r.w/2+1.25;let side=qr>.4?-1:qr<-.4?1:(ang(i0,i0+n)>0?1:-1);
+    for(let q=-Math.ceil((r.len/2+9)/DS);q<=Math.ceil((r.len/2+3)/DS);q++){const i=at(i0+q),qi=(r.x-cx[i])*nx[i]+(r.y-cy[i])*ny[i];if(side>0)lo[i]=Math.max(lo[i],Math.min(hw[i],qi+ext));else hi[i]=Math.min(hi[i],Math.max(-hw[i],qi-ext));if(lo[i]>hi[i])lo[i]=hi[i]}}}}catch(e){console.error(e)}
+ try{{
+   // jevn ut grensene langs linja (ingen hakk)
+   for(let pass=0;pass<2;pass++)for(let i=0;i<N;i++){const a=at(i-1),b=at(i+1);hi[i]=Math.min(hi[i],(hi[a]+hi[b])/2+.25);lo[i]=Math.max(lo[i],(lo[a]+lo[b])/2-.25);if(lo[i]>hi[i])lo[i]=hi[i]}}}catch(e){console.error(e)}
  // elastisk bånd: minimer krumning innenfor banebredden (gir apeks, inngang og utgang)
  const rx=new Float32Array(N),ry=new Float32Array(N);const upd=()=>{for(let i=0;i<N;i++){rx[i]=cx[i]+nx[i]*o[i];ry[i]=cy[i]+ny[i]*o[i]}};upd();
  for(const [k,its] of[[12,80],[6,120],[3,160],[2,160],[1,200]]){for(let it=0;it<its;it++){for(let i=0;i<N;i++){if(!closed&&(i<2*k+1||i>N-2*k-2))continue;const a=at(i-k),b=at(i+k),a2=at(i-2*k),b2=at(i+2*k);const mx=(4*(rx[a]+rx[b])-rx[a2]-rx[b2])/6,my=(4*(ry[a]+ry[b])-ry[a2]-ry[b2])/6;const t=(mx-cx[i])*nx[i]+(my-cy[i])*ny[i];
-   o[i]=clamp(o[i]+(t-o[i])*.55,-hw[i],hw[i]);rx[i]=cx[i]+nx[i]*o[i];ry[i]=cy[i]+ny[i]*o[i]}}}
+   o[i]=clamp(o[i]+(t-o[i])*.55,lo[i],hi[i]);rx[i]=cx[i]+nx[i]*o[i];ry[i]=cy[i]+ny[i]*o[i]}}}
  upd();
  // lengde, krumning (+ = høresving), retning
  const s=new Float32Array(N),k=new Float32Array(N),tx=new Float32Array(N),ty=new Float32Array(N);let acc=0;
@@ -3443,15 +3607,24 @@ function prepLine(src){if(!src||src.length<2)return null;let raw=src.map(p=>({x:
   const tl=hyp(qx-ax,qy-ay)||1;tx[i]=(qx-ax)/tl;ty[i]=(qy-ay)/tl}
  // glatt krumning litt (støy fra diskretisering)
  const k2=new Float32Array(N);for(let i=0;i<N;i++){let sum=0;for(let j=-2;j<=2;j++)sum+=k[at(i+j)];k2[i]=sum/5}
- return{N,closed,cx,cy,nx,ny,hw,w:W2,o,rx,ry,s,len,k:k2,tx,ty,prof:{},src}}
-W.prepRaceLine=prepLine;
+ return{N,closed,cx,cy,nx,ny,hw,lo,hi,w:W2,o,rx,ry,s,len,k:k2,tx,ty,prof:{},src}}
+W.prepRaceLine=prepLine;RC.profFor=(L,S)=>profFor(L,S);
 function lineFor(pts){if(!pts)return null;let L=RC.lineCache.get(pts);if(L===undefined){try{L=prepLine(pts)}catch(e){console.error(e);L=null}RC.lineCache.set(pts,L)}return L}
 function curLine(){return W.track&&W.track.line?lineFor(W.track.line):null}
 // fartsprofil for en bil (maks fart i hvert punkt, med bremsing bakover)
 function profFor(L,S){const key=(S.mu).toFixed(3)+'_'+(S.df||0).toFixed(2)+'_'+S.mass.toFixed(0);let p=L.prof[key];if(p)return p;const N=L.N;p=new Float32Array(N);
  const mu=S.mu*(W.aiGrip||1),dfm=(S.df||0)/S.mass,ab=mu*GR*(W.aiBrakeK||.72);
  for(let i=0;i<N;i++){const kk=abs(L.k[i]),den=Math.max(1e-4,kk-mu*dfm*.5);p[i]=Math.min(S.vmax*1.05,Math.sqrt(mu*GR/den))}
- const passes=L.closed?2:1;for(let r=0;r<passes;r++)for(let j=N-2+(L.closed?1:0);j>=0;j--){const i=j%N,nx2=(i+1)%N;if(!L.closed&&i===N-1)continue;const lim=Math.sqrt(p[nx2]*p[nx2]+2*ab*DS);if(lim<p[i])p[i]=lim}
+ // FIKS3: luft etter ramper – i lufta kan bilen verken bremse eller svinge, så nedbremsingen må skje før rampa (AI-en landet rett i dekkveggen)
+ const air=new Uint8Array(N);const T=W.track;
+ const passes=L.closed?2:1,hasR=!!(T&&T.ramps&&T.ramps.length),p0=p.slice();
+ for(let it=0;it<(hasR?4:1);it++){const caps=[];
+  if(it>0){air.fill(0);for(const r of T.ramps){if(r.aiJump===false)continue;const ex=r.x+cos(r.a)*r.len/2,ey=r.y+sin(r.a)*r.len/2,i0=nearestIdx(L,ex,ey,null);if(i0<0||hyp(L.cx[i0]-ex,L.cy[i0]-ey)>L.w[i0]/2+3)continue;
+    const v0=Math.min(p[i0],S.vmax),fl=2*v0*v0*(r.h/r.len)*1.08/GR*1.15+6;let km=0;for(let q=0;q<fl/DS;q++){const j=wrap(L,i0+q);air[j]=1;km=Math.max(km,abs(L.k[j]))}
+    // rampe i en kurve: flyturen går rett fram, så farten må være så lav at bilen lander innenfor veien (avvik ≈ k·s²/2)
+    if(km>.0015){const sMax=Math.sqrt(2*(L.hw[i0]+1)/km),vA=Math.sqrt(sMax*GR/(2*(r.h/r.len)*1.08*1.15));caps.push([i0,vA,Math.ceil(r.len/DS)+1])}}
+   p.set(p0);for(const [i0,vA,n] of caps)for(let q=-n;q<=0;q++){const j=wrap(L,i0+q);if(p[j]>vA)p[j]=vA}}
+  for(let r=0;r<passes;r++)for(let j=N-2+(L.closed?1:0);j>=0;j--){const i=j%N,nx2=(i+1)%N;if(!L.closed&&i===N-1)continue;const lim=air[i]?p[nx2]:Math.sqrt(p[nx2]*p[nx2]+2*ab*DS);if(lim<p[i])p[i]=lim}}
  L.prof[key]=p;return p}
 function nearestIdx(L,x,y,hint){const N=L.N;let best=-1,bd=1e18;
  if(hint!=null&&hint>=0){for(let d=-14;d<=30;d++){let i=hint+d;if(L.closed)i=(i%N+N)%N;else if(i<0||i>=N)continue;const dx=L.cx[i]-x,dy=L.cy[i]-y,dd=dx*dx+dy*dy;if(dd<bd){bd=dd;best=i}}
@@ -3528,7 +3701,7 @@ function aiDrive(v,L,dt){const R=v.racer,S=v.spec,ct=v.ctrl,ST=R.ST,N=L.N;
  if(R.mist&&R.mistT<=0)R.mist=null;
  // fartsmål fra profilen
  const look=Math.round(clamp(sp*.22,1,8));let vt=prof[wrap(L,i+look)];for(let j=1;j<=look;j++)vt=Math.min(vt,prof[wrap(L,i+j)]);
- let sk=((W.aiBase!=null?W.aiBase:1.0)+.1*R.skill)*ST.spd;
+ let sk=((W.aiBase!=null?W.aiBase:.965)+.1*R.skill)*ST.spd;
  // gummistrikk mot spilleren (lett, usynlig)
  const P=W.player&&W.player.veh&&W.player.veh.racer?W.player.veh:null;let rb=0,pm=1;
  if(R.goT==null){R.goT=W.t;R.goProg=R.prog}const goT=W.t-R.goT,startPh=goT<11&&R.prog-R.goProg<380;
@@ -3536,7 +3709,8 @@ function aiDrive(v,L,dt){const R=v.racer,S=v.spec,ct=v.ctrl,ST=R.ST,N=L.N;
  // FIKS2: utjevning (fart, grep, motor) mot spillerens bil – uavhengig av gummistrikken. W.aiEqTarget={car,up} overstyrer (test).
  {const eq=R.eq||equalize(v,W.aiEqTarget?{car:{id:W.aiEqTarget.car},upgrades:W.aiEqTarget.up}:P);if(P||W.aiEqTarget)R.eq=eq;sk*=eq.s;pm=eq.p;v.gripMul=eq.g}
  if(P&&W.rubberBand!==false){const d=P.racer.prog-R.prog,ramp=clamp(goT/8,0,1);
-  rb=clamp(d/600,-(W.rbSlow!=null?W.rbSlow:.012),.035)*ramp;sk*=1+rb;pm*=1+clamp(d/260,-(W.rbSlow!=null?W.rbSlow*4:.05),.2)*ramp} // FIKS2: lederne bremses mindre (var −3,5 % fart og −14 % kraft)
+  // FIKS3: lederne bremses igjen litt mer når spilleren ligger langt bak (maks −3 % fart / −10 % kraft ved ≥ 90 m), men lite på kort avstand (ingen «gratis» innhenting i nærkamp)
+  const rs=W.rbSlow!=null?W.rbSlow:.045;rb=(d<0?-rs*clamp((-d-15)/75,0,1):clamp(d/600,0,.035))*ramp;sk*=1+rb;pm*=1+(d<0?-rs*3.3*clamp((-d-15)/75,0,1):clamp(d/260,0,.2))*ramp} // FIKS2: lederne bremses mindre (var −3,5 % fart og −14 % kraft)
  v.powerMul=pm;
  if(R.mist==='sen')sk*=1.13;if(R.mist==='slipp')sk*=.86;
  vt*=sk;
@@ -3544,22 +3718,28 @@ function aiDrive(v,L,dt){const R=v.racer,S=v.spec,ct=v.ctrl,ST=R.ST,N=L.N;
  // andre biler foran og bak (forbikjøring, blokkering, følge)
  // FIKS2: bremsesone foran? (fartsprofilen faller under 85 % av farten innen bremselengden + 30 m) – da ingen nye forbikjøringer og lengre følgeavstand
  let brakeZone=false;{const nb=Math.round((sp*sp/(2*S.mu*GR*.7)+30)/DS);for(let q=2;q<nb;q+=3){if(prof[wrap(L,i+q)]*sk<sp*.85){brakeZone=true;break}}}
- let latT=0,block=false,side=0,sideBy=false;if(R.goT!=null&&startPh&&R.startLat!=null)latT=R.startLat*clamp(1-goT/3.5,0,1);const kAhead=L.k[wrap(L,i+Math.round(clamp(sp*1.2,8,30)/DS))];
+ let latT=0,block=false,side=0,sideBy=false,sbGap=-99,sbOs=0;if(R.goT!=null&&startPh&&R.startLat!=null)latT=R.startLat*clamp(1-goT/3.5,0,1);const kAhead=L.k[wrap(L,i+Math.round(clamp(sp*1.2,8,30)/DS))];
  for(const o of W.racers){if(o===v||!o.body||!o.racer||o.racer.idx<0)continue;const gap=o.racer.prog-R.prog,dl=o.racer.offLine-R.offLine;
   if(L.closed&&abs(gap)>L.len/2)continue;
   if(gap>0&&gap<28){const os=o.speed();const closing=vf-os;
    if(abs(dl)<2.4&&closing>-.5){// noen foran i linja
-    if(R.passT<=0&&!brakeZone&&(vt>os+.8||closing>2)&&Math.random()<dt*3*ST.pass*(startPh?.2:1)&&abs(kAhead)<.03){let side=kAhead>.004?1:kAhead<-.004?-1:(dl>0?-1:1);const cand=o.racer.oc+side*2.7;if(abs(cand)>L.hw[i]+.8)side=-side;R.passSide=side;R.passT=rnd(2,3.5)}
+    if(R.passT<=0&&!brakeZone&&(vt>os+.8||closing>2)&&Math.random()<dt*(W.aiPassRate||4)*ST.pass*(startPh?.2:1)&&abs(kAhead)<.03){let side=kAhead>.004?1:kAhead<-.004?-1:(dl>0?-1:1);const cand=o.racer.oc+side*2.7;if(abs(cand)>L.hw[i]+.8)side=-side;
+     // FIKS3: ikke trekk ut hvis det står en bil i den filen (bak eller ved siden) – nesten alle AI-utspinn var treff
+     let clear=true;for(const q of W.racers){if(q===v||q===o||!q.racer||q.racer.idx<0)continue;const g2=q.racer.prog-R.prog,d2=q.racer.offLine-R.offLine;if(g2>-9&&g2<7&&d2*side>.8&&abs(d2)<4.5){clear=false;break}}
+     if(clear){R.passSide=side;R.passT=rnd(3,5)}else R.passT=-.6}
     const need=(5+sp*(brakeZone?.34:.2))*ST.gap*(startPh?1.5:1);if(gap<need&&(R.passT<=0||abs(dl)<1.6)){const al=os+(gap-need*.6)*.9;if(al<vt)vt=Math.max(al,ST.push&&!startPh?os*.95:0)}
     // tid-til-kollisjon: brems i tide når bilen foran bremser
     if(closing>.5){const ttc=(gap-(v.len+o.len)/2-1)/closing;if(ttc<(brakeZone?2:1.4)){const al2=os+Math.max(0,ttc)*2;if(al2<vt)vt=al2}}}
    if(R.passT>0){const want=o.racer.offLine+R.passSide*2.8;if(gap<16)latT=want}}
-  if(abs(gap)<5.5){const dl2=o.racer.offLine-R.offLine;if(abs(dl2)<2.5){side=1;latT=clamp(o.racer.offLine-sgn(dl2||(v.id<o.id?1:-1))*2.6,-L.hw[i]-L.o[i],L.hw[i]-L.o[i]);sideBy=true}}
+  if(abs(gap)<5.5){const dl2=o.racer.offLine-R.offLine;if(abs(dl2)<2.5){side=1;latT=clamp(o.racer.offLine-sgn(dl2||(v.id<o.id?1:-1))*2.6,-L.hw[i]-L.o[i],L.hw[i]-L.o[i]);sideBy=true;if(gap>sbGap){sbGap=gap;sbOs=o.speed()}}}
   if(gap<0&&gap>-14&&ST.block&&R.passT<=0&&!startPh){const os=o.speed();if(os-vf>.8&&abs(L.k[i])<.01&&Math.random()<dt*2*ST.block){R.blockT=rnd(.8,1.6);R.blockLat=clamp(o.racer.offLine,-1.8,1.8)}}}
  if(R.blockT>0&&R.passT<=0&&!sideBy)latT=R.blockLat||0;
  if(R.mist==='bred')latT=-sgn(L.k[wrap(L,i+8)])*2.2;
  // gjennom krappe svinger kjører de på rekke (mindre sideforskyvning)
- {let km=0;for(let q=0;q<Math.round(clamp(sp*1.5,10,40)/DS);q+=2)km=Math.max(km,abs(L.k[wrap(L,i+q)]));const cs=clamp(1-(km-.02)*22,.2,1);latT*=cs}
+ {let km=0;for(let q=0;q<Math.round(clamp(sp*1.5,10,40)/DS);q+=2)km=Math.max(km,abs(L.k[wrap(L,i+q)]));let cs=clamp(1-(km-.02)*22,.2,1);
+  // FIKS3: side om side inn mot en krapp sving/bremsesone: den som ligger bak, gir seg (slipper litt fart) og beholder sin side – før klemte begge seg inn mot apex og kolliderte (Elvekaia-hårnålen)
+  if(sideBy&&(brakeZone||km>.025)){cs=Math.max(cs,.9);if(sbGap>-.5){const al=sbOs*.96-.6;if(al<vt)vt=al}}
+  latT*=cs}
  R.latT=latT;R.lat+=(R.latT-R.lat)*Math.min(1,dt*(R.passT>0||sideBy?1.5:.7));
  // styring: Stanley-regulator (kursfeil + sidefeil) med foroverkobling fra krumningen – godt dempet, ingen pendling
  const jj=wrap(L,i+Math.round((1.5+sp*.12)/DS)),Ld=clamp(5+sp*.36,6,24),j=wrap(L,i+Math.round(Ld/DS));
@@ -3571,7 +3751,7 @@ function aiDrive(v,L,dt){const R=v.racer,S=v.spec,ct=v.ctrl,ST=R.ST,N=L.N;
  if(RC.debugDraw)v.dbgT={x:L.cx[j]+L.nx[j]*latD,y:L.cy[j]+L.ny[j]*latD};
  const beta=v.drift||0,al=he;
  if(vf<-.5)del=-del;
- ct.steer=clamp(del/S.steer,-1,1);
+ {const sm=W.VK&&W.VK.steerMax?Math.min(S.steer,Math.max(.04,W.VK.steerMax(v,S,sp))*(W.aiSteerK||1.25)):S.steer;ct.steer=clamp(del/sm,-1,1)} // FIKS3: mot det faktiske styretaket
  // gass og brems
  // FIKS2: i sladd er farten forover (vf) mindre enn farten – bruk farten, ellers slutter AI-en å bremse når bilen glir inn i svingen for fort
  const vRef=abs(v.drift||0)>.12?Math.max(vf,sp*.97):vf;
@@ -3597,9 +3777,11 @@ function aiDrive(v,L,dt){const R=v.racer,S=v.spec,ct=v.ctrl,ST=R.ST,N=L.N;
 /* FIKS2: utjevningen bygger på MÅLT rundetid per bil (tools/t_fiks2bil_pace.py: samme AI-fører alene på Sentrum, Villa, Stål og Elvekaia,
    flygende runde, relativt Spire GTi uten oppgraderinger). [nivå 0, nivå 3 på alt]. Lavere = raskere.
    Før virket utjevningen bare på motorkraften, og den ble kuttet av momenttaket – derfor vant Bolt selv med 72 % kraft. */
-W.PACE=Object.assign({spire:[1,.913],bolt:[.955,.87],hammer:[1.013,.929],kaze:[1.011,.931],sabel:[1.02,.934],nordlys:[.961,.864],falk:[.885,.762],trofast:[1.211,1.08]},W.PACE||{});
+/* FIKS3: målt på nytt (t_fiks3bil_pace.py, 6 baner, AI alene, ingen utjevning) etter ny fysikk og AI */
+W.PACE=Object.assign({spire:[1,.911],bolt:[1.007,.906],kaze:[1.014,.917],hammer:[1.003,.921],sabel:[1.004,.935],nordlys:[.968,.89],falk:[.879,.79],trofast:[1.215,1.085]},W.PACE||{});
 W.carPace=function(id,up){const p=W.PACE[id]||[1,.95];let L=0;for(const k of UPK)L+=lvl(up,k);return p[0]*Math.pow(p[1]/p[0],L/UPK.length/3)};
-function equalize(v,P){const k=W.aiEqualize!=null?W.aiEqualize:1,one={s:1,p:1,g:1,r:1};if(!P||!P.car||!v.car||k<=0||v===P)return one;
+// FIKS3: standard AV (0). race.js sprer nå feltet med vilje etter W.carPace (0,965–1,045 × spillerens tempo); full utjevning visket ut spredningen, og den bilen som var sterkest i AI-hender etter utjevningen vant (Bolt, så Kaze/Trofast).
+function equalize(v,P){const k=W.aiEqualize!=null?W.aiEqualize:0,one={s:1,p:1,g:1,r:1};if(!P||!P.car||!v.car||k<=0||v===P)return one;
  const T=W.aiEqTarget||{car:P.car.id,up:P.upgrades};
  const r=W.carPace(v.car.id,v.upgrades)/W.carPace(T.car,T.up),f=clamp(Math.pow(r,k),.85,1.2); // r>1: AI-bilen er tregere enn spillerens
  // fartsmål ×f, grep ×f² (svingfart ∝ √grep), motor ×f^2,5 – alle tre trengs, ellers vinner bilen med mest grep likevel
@@ -3626,17 +3808,19 @@ function launchUpdate(v,dt){const R=v.racer;if(v.launchT>0)v.launchT-=dt;
 W.nitroRearm=W.nitroRearm!=null?W.nitroRearm:.25;
 function nitroUpdate(v,dt){const R=v.racer,S=v.spec,K=W.keys||{};
  const want=R.player?!!(W.input.nitro||K.ShiftLeft||K.ShiftRight||K.KeyN):R.nitroWant;
- const press=want&&!R.nitroPrev;R.nitroPrev=want;
+ const press=want&&!R.nitroPrev;R.nitroPrev=want;R.nitroHeld=want?(R.nitroHeld||0)+dt:0;
+ // FIKS3 (QA-3 P3): «hamring» – under 40 % tank må knappen holdes 0,3 s før nitroen tenner (ga 22–31 korte tenninger på 20 s)
+ const armed=!R.player||v.nitroOn||v.nitro>=.4||R.nitroHeld>=.3;
  if(R.nitroLock){if(v.nitro>=W.nitroRearm&&(press||(!R.player&&!want)))R.nitroLock=false}
  const can=!R.nitroLock&&v.nitro>.02&&!v.wrecked&&!v.hold&&v.driver&&v.gear>0;
- if(want&&can&&(v.nitroOn||press||!R.player||v.nitro>=W.nitroRearm)){if(!v.nitroOn){v.nitroOn=true;W.event('nitro_on',v.x,v.y,30,{veh:v});if(R.player&&E.vib)E.vib(25)}v.nitro=Math.max(0,v.nitro-dt*S.nitroDrain);if(v.nitro<=.02)R.nitroLock=true}
+ if(want&&can&&armed&&(v.nitroOn||press||R.nitroHeld>=.3||!R.player||v.nitro>=W.nitroRearm)){if(!v.nitroOn){v.nitroOn=true;v.boostKick=1;v.pitchV=(v.pitchV||0)-.9;W.event('nitro_on',v.x,v.y,30,{veh:v});if(R.player&&E.vib)E.vib(25)}v.nitro=Math.max(0,v.nitro-dt*S.nitroDrain);if(v.nitro<=.02)R.nitroLock=true}
  else if(v.nitroOn){v.nitroOn=false;W.event('nitro_off',v.x,v.y,20,{veh:v});if(v.nitro<W.nitroRearm)R.nitroLock=true}
  if(!v.nitroOn){let rg=.012;if(abs(v.drift)>.3&&v.speed()>8)rg+=.06*Math.min(1,abs(v.drift));rg+=(v.draft||0)*.04;rg*=W.SPEEDK.regen||1;if(!R.player&&W.player.veh&&W.player.veh.racer&&W.player.veh.racer.prog>R.prog+60)rg+=.02;v.nitro=Math.min(1,v.nitro+rg*dt*(W.nitroRegen!=null?W.nitroRegen:1))}}
 function draftUpdate(v,dt){const fx=cos(v.a),fy=sin(v.a),sp=v.speed();let best=0;
  if(sp>12){for(const o of W.racers){if(o===v||!o.body)continue;const dx=o.x-v.x,dy=o.y-v.y,lx=dx*fx+dy*fy;if(lx<3||lx>32)continue;const ly=abs(-dx*fy+dy*fx);if(ly>1.7)continue;
   const ofx=cos(o.a),ofy=sin(o.a);if(ofx*fx+ofy*fy<.8)continue;const k=(1-lx/32)*(1-ly/1.7*.5)*clamp((o.speed()-8)/20,0,1);if(k>best)best=k}}
  if(W.draftForce!=null)best=W.draftForce; // testkrok
- v.draft+=(best-v.draft)*Math.min(1,dt*(best>v.draft?2:3))}
+ v.draft+=(best-v.draft)*Math.min(1,dt*(best>v.draft?2:(v.racer&&v.racer.passT>0?.6:3)))} // FIKS3: slipstrømmen henger igjen mens AI-en trekker ut for å kjøre forbi (ellers var fordelen borte i det den skiftet fil)
 function nearMiss(v){const P=v;if(!P.body)return;const fx=cos(P.a),fy=sin(P.a),lv=P.body.getLinearVelocity();
  for(const o of W.near(P.x,P.y,8,['car'])){if(o===P||!o.body||o.wrecked)continue;const key=P.id+'_'+o.id;if(RC.nmT[key]&&W.t-RC.nmT[key]<2.5)continue;
   const dx=o.x-P.x,dy=o.y-P.y,lx=dx*fx+dy*fy,ly=-dx*fy+dy*fx;if(abs(lx)>P.len/2+o.len/2+.3)continue;
@@ -3653,7 +3837,14 @@ function overtakes(){if(W.racerEvents&&W.racerEvents.overtake===false)return;con
 /* ---------------- baneelementer ---------------- */
 const BAR={betong:{th:.62,h:.85,soft:.8,mat:'concrete',fr:.25,rest:.05},dekk:{th:.85,h:.9,soft:.28,mat:'rubber',fr:.6,rest:.45},gjerde:{th:.22,h:1.1,soft:.55,mat:'metal',fr:.3,rest:.15}};
 function clearTrackProps(){if(W.shadowCaster){for(const b of RC.blocks||[])try{W.shadowCaster(b,false)}catch(e){}for(const p of RC.props||[])try{W.shadowCaster(p,false)}catch(e){}}for(const p of RC.props){if(p.body){try{W.pl.destroyBody(p.body)}catch(e){}p.body=null}}RC.props=[];for(const b of RC.bodies||[]){try{W.pl.destroyBody(b)}catch(e){}}RC.bodies=[];RC.blocks=[]}
-function buildTrackProps(T){clearTrackProps();if(!T||!W.pl)return;
+/* FIKS3: faste gaterekvisitter (signaler, lyktestolper, skilt, trær …) som står INNE i kjørebanen (banen kutter over fortauskanten i svingene) fjernes under løpet og settes tilbake etterpå */
+function clearInTrack(T){RC.hidden=RC.hidden||[];const PR=W.VK&&W.VK.props;if(!PR||!T||!T.line)return;const Ln=T.line,G=new Map(),cs=10;
+ for(let i=0;i<Ln.length;i++){const p=Ln[i],k=Math.floor(p.x/cs)*65536+Math.floor(p.y/cs);let b=G.get(k);if(!b)G.set(k,b=[]);b.push(p)}
+ for(const r of PR){if(r.state!=='ok'||!r.D||!r.D.st)continue;let hit=false;const gx=Math.floor(r.x/cs),gy=Math.floor(r.y/cs);
+  for(let ax=gx-1;ax<=gx+1&&!hit;ax++)for(let ay=gy-1;ay<=gy+1&&!hit;ay++){const b=G.get(ax*65536+ay);if(!b)continue;for(const p of b){if(hyp(p.x-r.x,p.y-r.y)<(p.w||10)/2+.35){hit=true;break}}}
+  if(hit){if(r.body){try{W.pl.destroyBody(r.body)}catch(e){}r.body=null;const i=W.props.indexOf(r);if(i>=0)W.props.splice(i,1)}r.state='gone';RC.hidden.push(r)}}}
+function restoreHidden(){for(const r of RC.hidden||[])if(r.state==='gone')r.state='ok';RC.hidden=[]}
+function buildTrackProps(T){clearTrackProps();restoreHidden();if(!T||!W.pl)return;try{clearInTrack(T);RC.lineCache=new Map()}catch(e){console.error(e)}
  for(const br of (T.barriers||[])){const D=BAR[br.kind]||BAR.betong,dx=br.x1-br.x0,dy=br.y1-br.y0,l=hyp(dx,dy);if(l<.2)continue;const a=Math.atan2(dy,dx),ud={kind:'barrier',mat:D.mat,soft:D.soft,bk:br.kind||'betong',id:'b'+RC.blocks.length};
   const body=W.pl.createBody({type:'static',position:PL.Vec2((br.x0+br.x1)/2,(br.y0+br.y1)/2),angle:a});body.createFixture(PL.Box(l/2,D.th/2),{friction:D.fr,restitution:D.rest,filterCategoryBits:W.CAT.STATIC});body.setUserData(ud);RC.bodies.push(body);
   const step=br.kind==='dekk'?.82:br.kind==='gjerde'?2.5:2,n=Math.max(1,Math.round(l/step)),ux=dx/l,uy=dy/l;
@@ -4381,13 +4572,15 @@ function drawRamps(c){const T=W.track;if(!T||!T.ramps||!T.ramps.length)return;W.
    ===================================================================== */
 function drawWindowsLit(c){const night=SUN.night;if(night<.3||!Q().win)return;const t0=performance.now(),v=W.cam.view,K=W.PERS,CX=W.cam.x,CY=W.cam.y,z=W.cam.z;
  c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);c.translate(E.W/2+E.sx,E.H/2+E.sy);c.rotate(E.sr);c.translate(-E.W/2,-E.H/2);c.translate(E.W/2,E.H/2);c.scale(z,z);c.translate(-CX,-CY);
- c.globalCompositeOperation='lighter';const a1=Math.min(1,(night-.3)*1.6);
+ c.globalCompositeOperation='lighter';
+ // FIKS3-FX (P2-F): langt ute (z < 3,6 px/m, dvs. høy fart) lyser bare annethvert vindu i dette laget, litt sterkere (vinduene i destruction.js er uendret)
+ const thin=RS.winThin===false?1:z<3.6?2:1,a1=Math.min(1,(night-.3)*1.6)*(thin>1?1.35:1);
  const PX=(x,h)=>x+(x-CX)*h*K,PY=(y,h)=>y+(y-CY)*h*K;
  c.beginPath();let n=0;
  for(const b of W.buildings){if(b.ruined||b.collapsing||b.round||b.power===false||(b.burning||0)>.05)continue;const mg=W.viewMargin&&!(W.DS&&W.DS.cull===false)?W.viewMargin(1.5):30;if(b.x1<v.x0-mg||b.x0>v.x1+mg||b.y1<v.y0-mg||b.y0>v.y1+mg)continue;const h=b.hgt;if(h<=5)continue;if(b.hp<b.hpMax*.75)continue;
   const fl=Math.floor(h/3.2);const gnx=b.gnx||Math.max(1,Math.round(b.w/3.5)),gny=b.gny||Math.max(1,Math.round(b.h/3.5));
   const face=(ax,ay,bx,by,ncol)=>{const mx=(ax+bx)/2,my=(ay+by)/2,proj=Math.hypot(PX(mx,h)-mx,PY(my,h)-my)/(h/3.2);if(proj<.45)return;const ew=Math.abs(ax-bx)<.01,colW=Math.hypot(bx-ax,by-ay)/ncol,ws=Math.min(1,colW*.42),wh=Math.min(.8,proj*.55),WW=(ew?wh:ws)*1.25,WH=(ew?ws:wh)*1.25;
-   for(let f=0;f<fl;f++){const hh=(f+.55)*3.2*(h/(fl*3.2));if(hh<.4||hh>h-.4)continue;for(let q=0;q<ncol;q++){const rnd1=((b.id*31+f*7+q*13)%10)/10;if(!(rnd1<.45+(b.res?.2:0)))continue;const u=(q+.5)/ncol,X=PX(lerp(ax,bx,u),hh),Y=PY(lerp(ay,by,u),hh);c.rect(X-WW/2,Y-WH/2,WW,WH);n++}}};
+   for(let f=0;f<fl;f++){const hh=(f+.55)*3.2*(h/(fl*3.2));if(hh<.4||hh>h-.4)continue;for(let q=0;q<ncol;q++){const rnd1=((b.id*31+f*7+q*13)%10)/10;if(!(rnd1<.45+(b.res?.2:0)))continue;if(thin>1&&((b.id*7+f*3+q*5)%thin))continue;const u=(q+.5)/ncol,X=PX(lerp(ax,bx,u),hh),Y=PY(lerp(ay,by,u),hh);c.rect(X-WW/2,Y-WH/2,WW,WH);n++}}};
   if(CY>b.y1)face(b.x0,b.y1,b.x1,b.y1,gnx);else if(CY<b.y0)face(b.x0,b.y0,b.x1,b.y0,gnx);
   if(CX>b.x1)face(b.x1,b.y0,b.x1,b.y1,gny);else if(CX<b.x0)face(b.x0,b.y0,b.x0,b.y1,gny)}
  if(n){c.fillStyle='rgba(255,176,92,'+((Q().bloom>=2?.18:.28)*a1).toFixed(3)+')';c.fill()}
@@ -4435,12 +4628,17 @@ function emissive(x,bw,bh,night,spl){const L=W.lights,sprF=W.fx&&W.fx._lightSpr,
  if(SP&&nS){SP.out(EA,EI,0,0,0);x.putImageData(EI,0,0)}x.globalAlpha=1;return nS>0}
 // fx.js kaller denne mens lyskartet (multiply) bygges: vignett og varm solside bakes inn gratis
 let VM=null;
-RS.bakeLM=function(x,w,h){if(RS.dbg.off)return;x.setTransform(1,0,0,1,0,0);
+// FIKS3-FX (P2-F): også motorens vignett (E.drawVig: svart 0→0,55 fra 0,45·R til R, R = halve diagonalen) bakes inn her som grå multiply
+// (gradient i lyskartets oppløsning, ~0,1 ms mot ~1 ms for E.drawVig i full oppløsning). Returnerer true → fx.js setter E.noVig for bildet.
+RS.bakeVig=true;
+RS.bakeLM=function(x,w,h,LM,LS){if(RS.dbg.off)return false;x.setTransform(1,0,0,1,0,0);let baked=false;
+ if(RS.bakeVig&&E.vig&&LS>0){const cx=(E.W/2+(LM||0))*LS,cy=(E.H/2+(LM||0))*LS,R=Math.hypot(E.W,E.H)/2*LS,g=x.createRadialGradient(cx,cy,R*.45,cx,cy,R);g.addColorStop(0,'rgb(255,255,255)');g.addColorStop(1,'rgb(115,115,115)');
+  x.globalCompositeOperation='multiply';x.globalAlpha=1;x.fillStyle=g;x.fillRect(0,0,w,h);baked=true}
  const k=(SUN.night*.45+SUN.warm*.2)*RS.post.vignette;if(k>.02){if(!VM){VM=mk(128,128);const v=VM.getContext('2d');v.fillStyle='#fff';v.fillRect(0,0,128,128);const g=v.createRadialGradient(64,64,34,64,64,91);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(.7,'rgba(0,0,0,.3)');g.addColorStop(1,'rgba(0,0,0,1)');v.fillStyle=g;v.fillRect(0,0,128,128)}
   x.globalCompositeOperation='multiply';x.globalAlpha=Math.min(1,k);x.drawImage(VM,0,0,w,h)}
  const ws=SUN.warm*SUN.k;if(ws>.05){const ax=-Math.cos(SUN.a),ay=-Math.sin(SUN.a),gx=w/2+ax*w*.7,gy=h/2+ay*h*.7,g=x.createRadialGradient(gx,gy,0,gx,gy,Math.hypot(w,h)*.8);
   g.addColorStop(0,'rgba(255,170,90,'+(.45*ws).toFixed(3)+')');g.addColorStop(.5,'rgba(255,120,70,'+(.12*ws).toFixed(3)+')');g.addColorStop(1,'rgba(0,0,0,0)');x.globalCompositeOperation='lighter';x.globalAlpha=1;x.fillStyle=g;x.fillRect(0,0,w,h)}
- x.globalCompositeOperation='source-over';x.globalAlpha=1};
+ x.globalCompositeOperation='source-over';x.globalAlpha=1;return baked};
 // vignetter i full lerretsoppløsning, tegnet 1:1 og bare utenfor den gjennomsiktige midten (VG: indre radius 70/256)
 const FV=[null,null],FVk=['',''];let FVR=null,FVRk='';
 function fullVig(c,src,slot,cw,ch){const key=cw+'x'+ch;if(FVk[slot]!==key||!FV[slot]){const v=FV[slot]||mk(cw,ch);v.width=cw;v.height=ch;const x=v.getContext('2d');x.imageSmoothingEnabled=true;x.drawImage(src,0,0,cw,ch);FV[slot]=v;FVk[slot]=key}
@@ -4536,8 +4734,10 @@ function postGL(c){if(!GL)return false;const t0=performance.now(),gl=GL.gl,cw=E.
    • bilspor: luftkjølvann og «etterbilder» bak racerne, baklysstriper i mørket
    • varmeflimmer bak eksosen, vibrasjon over ~150 km/t og ved nitro, blå/hvite nitrokanter
    Strekene er få og billige (ingen fullskjermlag), antallet følger W.render.quality. */
-const SPQ={'høy':{g:80,w:30,tr:8,heat:3,ghost:2},medium:{g:60,w:22,tr:6,heat:2,ghost:2},lav:{g:40,w:14,tr:3,heat:1,ghost:1}};
-const GP=[],WL=[];const SPV={k:0,kh:0,nit:0,li:-1,sp:0,ux:1,uy:0,vib:0,t:0,cin:0};RS.speedFx={on:true,ground:1,wind:1,trail:1,heat:1,vib:1,edge:1};
+// FIKS3-FX: auto lander på 'lav' i stående modus (QA-3 P2-G) → lav får samme mengde streker og vindlinjer som medium (de koster 0,2–0,5 ms),
+// og alle nivåer får «fartsrus» (ru): få, store streker + mørke kantbånd langs fartsretningen, tegnet 1:1 (se drawSpeedRush)
+const SPQ={'høy':{g:80,w:30,tr:8,heat:3,ghost:2,ru:14},medium:{g:60,w:22,tr:6,heat:2,ghost:2,ru:12},lav:{g:60,w:22,tr:4,heat:1,ghost:1,ru:9}};
+const GP=[],WL=[];const SPV={k:0,kh:0,nit:0,li:-1,sp:0,ux:1,uy:0,vib:0,t:0,cin:0};RS.speedFx={on:true,ground:1,wind:1,trail:1,heat:1,vib:1,edge:1,rush:1,goose:1};
 const R=Math.random;
 function spdQ(){return SPQ[RS._q]||SPQ.medium}
 function nearLine(L,x,y){const n=L.length;let li=SPV.li,bd=1e9;if(li>=0&&li<n){for(let d=-10;d<=10;d++){const i=(li+d+n)%n,p=L[i],q=(p.x-x)*(p.x-x)+(p.y-y)*(p.y-y);if(q<bd){bd=q;SPV._b=i}}if(bd<400){SPV.li=SPV._b;return SPV.li}}
@@ -4583,7 +4783,7 @@ function drawWindLines(c,dt){const kh=SPV.kh*RS.speedFx.wind,P=W.player,v=P.veh;
  const q=spdQ(),N=Math.round(q.w*cl(kh,.3,1.2)),ux=SPV.ux,uy=SPV.uy,nx=-uy,ny=ux,cs=carScr(v),D=Math.hypot(E.W,E.H)*.62,sp=SPV.sp,z=W.cam.z,nit=SPV.nit;
  while(WL.length<N)WL.push({a:(R()*2-1)*D,o:0,s:0,l:0,w:0,c:0,dead:1});if(WL.length>N)WL.length=N;
  const S=sp*z*2.2+500;c.lineCap='round';
- for(const l of WL){if(l.dead||l.a<-D-l.l){l.dead=0;l.a=D*(.6+R()*.5);let o=0;for(let t=0;t<4;t++){o=(R()*2-1)*D;if(Math.abs(o)>45)break}l.o=o;l.s=.75+R()*.6;l.l=(40+R()*90)*(.6+kh*.6);l.w=.7+R()*1.6;l.c=R()<.5?1:0}
+ for(const l of WL){if(l.dead||l.a<-D-l.l){l.dead=0;l.a=D*(.6+R()*.5);let o=0;for(let t=0;t<4;t++){o=(R()*2-1)*D;if(Math.abs(o)>45)break}l.o=o;l.s=.75+R()*.6;l.l=(60+R()*130)*(.6+kh*.6);l.w=1+R()*1.8;l.c=R()<.5?1:0}
   l.a-=S*l.s*dt;const x0=cs.x+ux*l.a+nx*l.o,y0=cs.y+uy*l.a+ny*l.o,x1=x0+ux*l.l,y1=y0+uy*l.l;
   if((x0<-20&&x1<-20)||(x0>E.W+20&&x1>E.W+20)||(y0<-20&&y1<-20)||(y0>E.H+20&&y1>E.H+20))continue;
   const ow=sstep(26,150,Math.abs(l.o)),ed=Math.max(Math.abs(x0-E.W/2)/(E.W/2),Math.abs(y0-E.H/2)/(E.H/2)),ew=.55+.45*cl(ed,0,1);
@@ -4596,9 +4796,10 @@ function drawRoadSmear(c){const k=SPV.k*RS.speedFx.ground,T=W.track,P=W.player;i
  const seg=(off,col,lw,al,dash)=>{c.globalAlpha=al;c.strokeStyle=col;c.lineWidth=lw;c.beginPath();let st=false;
   for(let d=-34;d<=40;d++){let i=li+d;if(cl0)i=(i+n)%n;else if(i<0||i>=n){st=false;continue}const q=L[i],a=q.a||0,x=q.x-Math.sin(a)*off,y=q.y+Math.cos(a)*off;if(!W.inView(x,y,4)){st=false;continue}if(!st){c.moveTo(x,y);st=true}else c.lineTo(x,y)}c.stroke()};
  c.save();c.lineCap='round';c.lineJoin='round';
- seg(0,'#f2c94c',.16+.1*k,.42*k);                       // midtstripa
- const w=(L[li].w||10)/2;seg(w-.3,'#ffffff',.14+.12*k,.3*k);seg(-(w-.3),'#ffffff',.14+.12*k,.3*k); // kantlinjer
- seg(w+.15,'#e6e2da',.35,.22*k);seg(-(w+.15),'#e6e2da',.35,.22*k);                                    // kantstein
+ const mpx=1.4/Math.max(.5,W.cam.z); // FIKS3-FX: minst ~1,4 px bred også når kameraet er langt ute (før < 1 px ved 200 km/t)
+ seg(0,'#f2c94c',Math.max(mpx*1.2,.16+.1*k),.55*k);                       // midtstripa
+ const w=(L[li].w||10)/2;seg(w-.3,'#ffffff',Math.max(mpx,.14+.12*k),.4*k);seg(-(w-.3),'#ffffff',Math.max(mpx,.14+.12*k),.4*k); // kantlinjer
+ seg(w+.15,'#e6e2da',Math.max(mpx,.35),.28*k);seg(-(w+.15),'#e6e2da',Math.max(mpx,.35),.28*k);                                    // kantstein
  c.restore();c.globalAlpha=1}
 // bilspor (i verdensrom, under bilene): luftkjølvann, etterbilder og dekkstriper
 function drawTrails(c){if(!RS.speedFx.on||!RS.speedFx.trail)return;const L=W.racers&&W.racers.length?W.racers:null;if(!L)return;const q=spdQ(),pv=W.player.veh;let n=0;
@@ -4606,12 +4807,14 @@ function drawTrails(c){if(!RS.speedFx.on||!RS.speedFx.trail)return;const L=W.rac
  for(const v of L){if(!v||v._dead||!v.body||!ok(v.x))continue;if(!W.inView(v.x,v.y,12))continue;let vx=0,vy=0;try{const lv=v.body.getLinearVelocity();vx=lv.x;vy=lv.y}catch(_){continue}
   const sp=Math.hypot(vx,vy),k=sstep(18,44,sp)*(v.nitroOn?1.25:1);if(k<.04)continue;if(++n>q.tr)break;
   const ux=vx/sp,uy=vy/sp,nx=-uy,ny=ux,len=v.len||4.4,wid=(v.wid||1.9),mine=v===pv,a=v.a||0,co=Math.cos(a),si=Math.sin(a),z0=v.z||0;
-  const rx=v.x-co*len*.48,ry=v.y-si*len*.48,Lt=sp*(.09+.09*k)*(mine?1.15:1);
+  const rx=v.x-co*len*.48,ry=v.y-si*len*.48,Lt=sp*(.09+.09*k)*(mine?1.7:1); // FIKS3-FX: spillerens kjølvann ~50 % lengre og lysere
   // etterbilder i bilens farge (bevegelsesuskarphet på selve bilen)
   if(q.ghost&&v.color){c.fillStyle=v.color;for(let g=1;g<=q.ghost;g++){const o=sp*.03*g*(.6+k*.6);c.globalAlpha=(.3/g)*k;c.save();c.translate(v.x-ux*o,v.y-uy*o-z0*.3);c.rotate(a);c.fillRect(-len/2,-wid/2,len,wid);c.restore()}}
   // luftkjølvann: lys kile bak bilen
-  const g=c.createLinearGradient(rx,ry,rx-ux*Lt,ry-uy*Lt);g.addColorStop(0,'rgba(255,255,255,'+(.5*k).toFixed(3)+')');g.addColorStop(1,'rgba(255,255,255,0)');
-  c.globalAlpha=1;c.fillStyle=g;c.beginPath();c.moveTo(rx+nx*wid*.45,ry+ny*wid*.45);c.lineTo(rx-nx*wid*.45,ry-ny*wid*.45);c.lineTo(rx-ux*Lt-nx*wid*.12,ry-uy*Lt-ny*wid*.12);c.lineTo(rx-ux*Lt+nx*wid*.12,ry-uy*Lt+ny*wid*.12);c.closePath();c.fill();
+  const g=c.createLinearGradient(rx,ry,rx-ux*Lt,ry-uy*Lt),ka=(mine?.72:.5)*k,hw0=wid*(mine?.55:.45),hw1=wid*(mine?.2:.12);g.addColorStop(0,'rgba(255,255,255,'+Math.min(1,ka).toFixed(3)+')');g.addColorStop(.35,'rgba(235,245,255,'+(ka*.45).toFixed(3)+')');g.addColorStop(1,'rgba(255,255,255,0)');
+  c.globalAlpha=1;c.fillStyle=g;c.beginPath();c.moveTo(rx+nx*hw0,ry+ny*hw0);c.lineTo(rx-nx*hw0,ry-ny*hw0);c.lineTo(rx-ux*Lt-nx*hw1,ry-uy*Lt-ny*hw1);c.lineTo(rx-ux*Lt+nx*hw1,ry-uy*Lt+ny*hw1);c.closePath();c.fill();
+  // FIKS3-FX: to virvelstriper fra hjørnene bak (luft som rives løs) – bare spillerens bil
+  if(mine&&k>.3){c.strokeStyle='#ffffff';c.lineWidth=Math.max(.12,1.2/W.cam.z);c.globalAlpha=.45*k;for(const sd of[-1,1]){const wx=rx+nx*sd*wid*.5,wy=ry+ny*sd*wid*.5;c.beginPath();c.moveTo(wx,wy);c.lineTo(wx-ux*Lt*.8+nx*sd*wid*.35,wy-uy*Lt*.8+ny*sd*wid*.35);c.stroke()}}
   // dekkstriper: to mørke streker fra bakhjulene (gummi og asfaltstøv som suser forbi)
   c.strokeStyle='rgba(20,20,22,1)';c.lineWidth=.22;c.globalAlpha=.32*k;for(const sd of[-1,1]){const wx=v.x-co*len*.3-si*sd*wid*.4,wy=v.y-si*len*.3+co*sd*wid*.4;c.beginPath();c.moveTo(wx,wy);c.lineTo(wx-ux*Lt*.7,wy-uy*Lt*.7);c.stroke()}}
  c.restore();c.globalAlpha=1}
@@ -4658,14 +4861,84 @@ function drawNitroEdges(c,dt){const k=SPV.nit*RS.speedFx.edge;if(k<.04)return;co
   if(e.e===0){x0=e.p*Wd;y0=inset;x1=x0-dir*Ls;y1=y0}else if(e.e===1){x0=e.p*Wd;y0=H-inset;x1=x0-dir*Ls;y1=y0}else if(e.e===2){x0=inset;y0=e.p*H;x1=x0;y1=y0-dir*Ls}else{x0=Wd-inset;y0=e.p*H;x1=x0;y1=y0-dir*Ls}
   c.globalAlpha=k*(.45+.35*Math.sin(SPV.t*31+e.p*20));c.strokeStyle=e.c?'#9fd8ff':'#ffffff';c.lineWidth=e.w;c.beginPath();c.moveTo(x0,y0);c.lineTo(x1,y1);c.stroke()}
  c.restore()}
+/* ---------- FIKS3-FX: FARTSRUS (alle kvalitetsnivåer) ----------
+   Få, store former i skjermrom: mørke kantbånd med mange streker langs de to skjermkantene som er parallelle med farten (forhåndstegnet i lerretsoppløsning, rullet mot farten
+   og tegnet 1:1 – ingen skalert blit) og 10–14 lange, myke streker med mørk kant som farer bakover, mest i kantbåndene.
+   Kostnad: 2–4 drawImage 1:1 + ~12 små sprites ≈ 0,1–0,3 ms. Bryter: W.render.speedFx.rush. */
+const RU=[];let RUS=null;
+function mkRushSpr(){const w=256,h=16,cv=mk(w,h),x=cv.getContext('2d');
+ // lyst hode til venstre (x0 = bakerste ende, den som farer først bakover) → lang hale mot høyre (fartsretningen); vertikalt: mørk kant – hvit kjerne – mørk kant
+ const id=x.createImageData(w,h),d=id.data;for(let j=0;j<h;j++){const v=Math.abs((j+.5)/h*2-1);for(let i=0;i<w;i++){const u=1-i/(w-1),lon=Math.pow(u,1.6)*(1-sstep(.9,1,u)),o=(j*w+i)*4;
+  const core=1-sstep(.18,.42,v),edge=sstep(.3,.5,v)*(1-sstep(.62,1,v));const a=lon*Math.max(core,edge*.3);const wh=core>edge*.3?1:0;d[o]=d[o+1]=d[o+2]=wh?255:8;d[o+3]=Math.round(cl(a,0,1)*255)}}
+ x.putImageData(id,0,0);return cv}
+// kantbånd: mørk gradient + mange forhåndstegnede streker i én tekstur per kant (lerretsoppløsning), rullet mot farten og tegnet 1:1 med heltallsforskyvning
+const RT={key:'',b:0,o:0};
+function mkRushTex(w,h,horiz,flip){const cv=mk(w,h),x=cv.getContext('2d'),L=horiz?w:h,T=horiz?h:w;
+ const g=horiz?x.createLinearGradient(0,flip?h:0,0,flip?0:h):x.createLinearGradient(flip?w:0,0,flip?0:w,0);g.addColorStop(0,'rgba(4,6,12,.8)');g.addColorStop(.4,'rgba(4,6,12,.38)');g.addColorStop(1,'rgba(4,6,12,0)');x.fillStyle=g;x.fillRect(0,0,w,h);
+ const sc=E.dpr||1,n=Math.round(L/(26*sc));x.lineCap='round';
+ for(let i=0;i<n;i++){const d=Math.pow(R(),1.5)*T*.92,dd=flip?T-d:d,len=(90+R()*330)*sc,p0=R()*L,lw=(1.5+R()*4.5)*sc*(1-.5*d/T),al=(.35+.6*R())*(1-.6*d/T);
+  for(const off of[0,-L]){const a0=p0+off,a1=a0+len;if(a1<0||a0>L)continue;const gg=horiz?x.createLinearGradient(a0,0,a1,0):x.createLinearGradient(0,a0,0,a1);gg.addColorStop(0,'rgba(255,255,255,'+al.toFixed(3)+')');gg.addColorStop(1,'rgba(255,255,255,0)');
+   x.strokeStyle='rgba(0,0,0,'+(al*.5).toFixed(3)+')';x.lineWidth=lw+2*sc;x.beginPath();if(horiz){x.moveTo(a0,dd);x.lineTo(a1,dd)}else{x.moveTo(dd,a0);x.lineTo(dd,a1)}x.stroke();
+   x.strokeStyle=gg;x.lineWidth=lw;x.beginPath();if(horiz){x.moveTo(a0,dd);x.lineTo(a1,dd)}else{x.moveTo(dd,a0);x.lineTo(dd,a1)}x.stroke()}}
+ return cv}
+function rushBands(c,k,dt){const cw=E.cv.width,ch=E.cv.height,key=cw+'x'+ch;
+ // båndbredden følger skjermmålet på tvers av farten: 13 % av høyden for vannrett fart, 16 % av bredden for loddrett
+ if(RT.key!==key){RT.key=key;const b=Math.round(ch*.13),bv=Math.round(cw*.16);RT.b=b;RT.bv=bv;RT.T=mkRushTex(cw,b,true,false);RT.Bo=mkRushTex(cw,b,true,true);RT.Lf=mkRushTex(bv,ch,false,false);RT.Ri=mkRushTex(bv,ch,false,true);RT.ox=0;RT.oy=0}
+ const B=RT.b,BV=RT.bv,ux=SPV.ux,uy=SPV.uy,th=k*ux*ux,lr=k*uy*uy,S=(SPV.sp*W.cam.z*2.4+650)*E.dpr*dt;
+ RT.ox=((RT.ox-ux*S)%cw+cw)%cw;RT.oy=((RT.oy-uy*S)%ch+ch)%ch;
+ c.save();c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='source-over';
+ // båndene legges i kanten av feltet som er fritt for HUD (W.camDirector.safe: innrykk i px) – ellers skjules de bak HUD-en øverst og knappene nederst i stående modus
+ const Sf=(W.camDirector&&W.camDirector.safe)||null,dp=E.dpr,iT=Sf?cl(Math.round((Sf.t||0)*dp),0,ch-2*B):0,iB=Sf?cl(Math.round((Sf.b||0)*dp),0,ch-2*B-iT):0,iL=Sf?cl(Math.round((Sf.l||0)*dp),0,cw-2*BV):0,iR=Sf?cl(Math.round((Sf.r||0)*dp),0,cw-2*BV-iL):0;
+ const blitH=(tex,y)=>{const o=Math.round(RT.ox)%cw;if(o>0)c.drawImage(tex,cw-o,0,o,B,0,y,o,B);c.drawImage(tex,0,0,cw-o,B,o,y,cw-o,B)};
+ const blitV=(tex,x)=>{const o=Math.round(RT.oy)%ch;if(o>0)c.drawImage(tex,0,ch-o,BV,o,x,0,BV,o);c.drawImage(tex,0,0,BV,ch-o,x,o,BV,ch-o)};
+ if(th>.03){c.globalAlpha=Math.min(1,th);blitH(RT.T,iT);blitH(RT.Bo,ch-iB-B)}
+ if(lr>.03){c.globalAlpha=Math.min(1,lr);blitV(RT.Lf,iL);blitV(RT.Ri,cw-iR-BV)}c.restore();return (B*ux*ux+BV*uy*uy)/E.dpr}
+function drawSpeedRush(c,dt){const kh=Math.max(0,SPV.kh-.12)*RS.speedFx.rush,P=W.player,v=P.veh;if(kh<.03||!v){RU.length=0;return}
+ const q=spdQ(),N=Math.round(q.ru*.6*cl(kh,.35,1)),ux=SPV.ux,uy=SPV.uy,nx=-uy,ny=ux,cs=carScr(v),Wd=E.W,H=E.H,D=Math.hypot(Wd,H)*.62,sp=SPV.sp,z=W.cam.z,nit=SPV.nit,dpr=E.dpr;
+ const bw=RS.speedFx.rushBand===0?0:rushBands(c,Math.min(1,kh*1.1+nit*.25),dt);if(!RUS)RUS=mkRushSpr();if(RS.speedFx.rushStreak===0)return;
+ // kantbåndenes avstand fra bilen på tvers av farten (streker plasseres mest der, ellers i det frie feltet utenfor korridoren rundt bilen)
+ const halfN=Math.abs(nx)*Wd/2+Math.abs(ny)*H/2,cOff=(cs.x-Wd/2)*nx+(cs.y-H/2)*ny;
+ while(RU.length<N)RU.push({a:0,o:0,s:1,l:0,w:0,dead:1});if(RU.length>N)RU.length=N;
+ const S=sp*z*2.4+650;
+ for(const r of RU){if(r.dead||r.a<-D-r.l){r.dead=0;r.a=D*(.5+R()*.6);const side=R()<.5?-1:1;
+   r.o=side*(55+R()*Math.max(10,halfN-bw-40));r.s=.8+R()*.5;r.l=(220+R()*320)*(.7+kh*.5);r.w=8+R()*8}
+  r.a-=S*r.s*dt;const x0=cs.x+ux*r.a+nx*r.o,y0=cs.y+uy*r.a+ny*r.o,x1=x0+ux*r.l,y1=y0+uy*r.l;
+  if((x0<-40&&x1<-40)||(x0>Wd+40&&x1>Wd+40)||(y0<-40&&y1<-40)||(y0>H+40&&y1>H+40))continue;
+  const a=Math.min(.85,kh*(.5+.3*nit));if(a<.03)continue;const w=r.w*(.8+kh*.4+nit*.5);
+  c.setTransform(ux*dpr,uy*dpr,-uy*dpr,ux*dpr,x0*dpr,y0*dpr);c.globalAlpha=a;c.drawImage(nit>.3?RUSb():RUS,0,-w/2,r.l,w)}
+ c.setTransform(dpr,0,0,dpr,0,0);c.globalAlpha=1}
+let RUSB=null;function RUSb(){if(!RUSB){RUSB=mk(256,16);const x=RUSB.getContext('2d');x.drawImage(RUS,0,0);x.globalCompositeOperation='multiply';x.fillStyle='#a8dcff';x.fillRect(0,0,256,16);x.globalCompositeOperation='destination-in';x.drawImage(RUS,0,0)}return RUSB}
+/* ---------- FIKS3-FX: GÅSEHUD ----------
+   • nitrostart: kort hvitt blink over hele skjermen (0,16 s) og en trykkbølge (to ringer) fra bilen
+   • lysstriper fra gatelys som glir over bilene om natta (additivt, etter lyskartet) */
+const GO={t:9,x:0,y:0};const seenG=new WeakSet();
+function gooseEvents(){const P=W.player;if(!W.events)return;for(const e of W.events){if(seenG.has(e))continue;seenG.add(e);if(e.type==='nitro_on'&&P&&e.veh&&e.veh===P.veh&&RS.speedFx.goose){GO.t=0}}}
+function drawNitroBurst(c,dt){if(GO.t>.6)return;GO.t+=dt;const P=W.player,v=P.veh;if(!v)return;const cs=carScr(v),t=GO.t;c.save();
+ if(t<.16){const k=1-t/.16;c.globalCompositeOperation='lighter';c.globalAlpha=.42*k*k;c.fillStyle='#eaf4ff';c.fillRect(0,0,E.W,E.H)}
+ c.globalCompositeOperation='lighter';c.lineCap='round';for(const [d0,R0,wd,col] of[[0,1,22,'#9fd2ff'],[.07,.75,9,'#ffffff']]){const u=(t-d0)/.5;if(u<=0||u>=1)continue;const r=40+Math.max(E.W,E.H)*R0*E.outCubic(u);
+  c.globalAlpha=.7*(1-u)*(1-u);c.strokeStyle=col;c.lineWidth=wd*(1-u)+1.5;c.beginPath();c.arc(cs.x,cs.y,r,0,TAU);c.stroke()}
+ c.restore()}
+let lampL=[];let bandSpr=null;
+function mkBand(){const w=32,h=8,cv=mk(w,h),x=cv.getContext('2d'),g=x.createLinearGradient(0,0,w,0);g.addColorStop(0,'rgba(255,255,255,0)');g.addColorStop(.5,'rgba(255,255,255,1)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,w,h);return cv}
+function drawCarSweeps(c){const dark=W.fx&&W.fx._dark?W.fx._dark():(SUN.night||0);if(dark<.3||!W.racers||!RS.speedFx.goose)return;const L=W.lights;lampL.length=0;
+ for(let i=0;i<L.length;i++){const l=L[i];if(l.cone||!(l.r>=5)||!ok(l.x))continue;if(!W.inView(l.x,l.y,l.r))continue;lampL.push(l)}if(!lampL.length)return;if(!bandSpr)bandSpr=mkBand();
+ const K=W.PERS,CX=W.cam.x,CY=W.cam.y,z=W.cam.z;c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);c.translate(E.W/2+E.sx,E.H/2+E.sy);c.rotate(E.sr);c.translate(-E.W/2,-E.H/2);c.translate(E.W/2,E.H/2);c.scale(z,z);c.translate(-CX,-CY);
+ c.globalCompositeOperation='lighter';const B=c.getTransform();let n=0;
+ for(const v of W.racers){if(!v||v._dead||!ok(v.x)||!W.inView(v.x,v.y,4))continue;if(++n>10)break;const a=v.a||0,co=Math.cos(a),si=Math.sin(a),len=v.len||4.4,wid=v.wid||1.9,hh=(v.h||1.45)*.85+(v.z||0);
+  const rx=v.x+(v.x-CX)*hh*K,ry=v.y+(v.y-CY)*hh*K;
+  for(const l of lampL){const dx=l.x-v.x,dy=l.y-v.y,rr=l.r*.75;if(dx*dx+dy*dy>rr*rr)continue;const u=dx*co+dy*si,s2=-dx*si+dy*co;if(Math.abs(u)>len*.5+1.2)continue;
+   const k=(1-Math.hypot(dx,dy)/rr)*Math.min(1,(l.a==null?1:l.a))*dark*(1-sstep(len*.5,len*.5+1.2,Math.abs(u)));if(k<.03)continue;
+   c.setTransform(B);c.translate(rx,ry);c.rotate(a);c.globalAlpha=Math.min(.85,k*1.25);c.drawImage(bandSpr,u-.9,-wid*.46+Math.max(-.2,Math.min(.2,s2*.03)),1.8,wid*.92)}}
+ c.restore()}
 RS._spv=SPV;// feilsøking/test
 RS.speedState=()=>({ms:+(RS.stats.spd||0).toFixed(2),k:+SPV.k.toFixed(2),kh:+SPV.kh.toFixed(2),nit:+SPV.nit.toFixed(2),vib:+SPV.vib.toFixed(2),ground:GP.length,wind:WL.length,heat:HEAT.length});
 function drawSpeedLines(c,dt){const t0=performance.now();drawSpeedLines0(c,dt);RS.stats.spd=(RS.stats.spd||0)*.9+(performance.now()-t0+(RS._spLow||0))*.1}
 function drawSpeedLines0(c,dt){if(RS._slT>0){RS._slT-=dt;if(RS._slT<=0)RS._sl=0}RS._slV=SPV.kh;if(!RS.speedFx.on)return;c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);
  // samme risting som verden (bakkestriper ligger fast i verden)
  c.translate(E.W/2+E.sx,E.H/2+E.sy);c.rotate(E.sr);c.translate(-E.W/2,-E.H/2);
- try{drawTailStreaks(c);drawGroundStreaks(c,dt);drawWindLines(c,dt)}finally{c.restore()}
- c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);try{drawNitroEdges(c,dt)}finally{c.restore()}}
+ const D=RS.stats.sp||(RS.stats.sp={tail:0,ground:0,wind:0,rush:0}),PN=()=>performance.now(),tt=(k,t)=>{if(RS.ltFlush)c.getImageData(0,0,1,1);const n=PN();D[k]+=(n-t-D[k])*.1;return n};
+ try{let t=PN();drawTailStreaks(c);t=tt('tail',t);drawGroundStreaks(c,dt);t=tt('ground',t);drawWindLines(c,dt);t=tt('wind',t);drawSpeedRush(c,dt);tt('rush',t)}finally{c.restore()}
+ c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);try{drawNitroEdges(c,dt);drawNitroBurst(c,dt)}finally{c.restore()}}
 const CF=[];const CFC=['#ff3d6e','#ffd23d','#3dd6ff','#7dff6a','#ff8a3d','#c77dff','#ffffff'];
 RS.confetti=function(n){n=cl(n==null?160:n|0,1,400);for(let i=0;i<n;i++){if(CF.length>500)CF.shift();CF.push({x:Math.random()*E.W,y:-20-Math.random()*E.H*.6,vx:(Math.random()-.5)*60,vy:60+Math.random()*120,r:Math.random()*TAU,vr:(Math.random()-.5)*12,s:4+Math.random()*5,c:CFC[(Math.random()*CFC.length)|0],ph:Math.random()*TAU,t:0})}};
 function drawConfetti(c,dt){if(!CF.length)return;c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);c.globalCompositeOperation='source-over';
@@ -4685,14 +4958,20 @@ function wrapBuildings(){const cur=W.drawBuildings;if(!cur||cur._grafikk)return;
 let lastRT=0;
 W.mods.push({name:'render-pre',order:11,
  init(){wrapBuildings();casters.clear();fcN=0;CF.length=0;RS._sl=0;RS._bb=0;RS._bbT=0;GP.length=0;WL.length=0;SPV.k=SPV.kh=SPV.nit=0;SPV.li=-1},
- update(dt){updSun();wrapBuildings();if(E.setDprMax){const d=RS.dprMax||Q().dpr||2;if(d!==E.dprMax)E.setDprMax(d)}W.carShadowsDrawn=RS.carShadows&&!RS.dbg.off;if(RS._bbT>0)RS._bbT-=dt;try{speedUpd(dt)}catch(e){console.error(e)}},
+ update(dt){updSun();wrapBuildings();if(E.setDprMax){let d=RS.dprMax||Q().dpr||2;
+   // FIKS3-FX (P2-F, valgfritt – AV som standard): W.render.nightDpr=true lar medium tegne i 1,25 i stedet for 1,5 om natta (som lav).
+   // Målt bare ~5–10 % billigere bilde (natt-kostnaden er mest per operasjon, ikke per piksel), så det er ikke verdt den mykere HUD-teksten. Hysterese i skumringen.
+   if(RS.nightDpr===true&&RS._q==='medium'&&!RS.dprMax){if(SUN.night>.7)RS._nd=true;else if(SUN.night<.5)RS._nd=false;if(RS._nd)d=Math.min(d,1.25)}
+   if(d!==E.dprMax)E.setDprMax(d)}W.carShadowsDrawn=RS.carShadows&&!RS.dbg.off;if(RS._bbT>0)RS._bbT-=dt;try{speedUpd(dt);gooseEvents()}catch(e){console.error(e)}},
  drawLow(c){if(RS.dbg.off)return;try{drawRamps(c);drawSmallShadows(c)}catch(e){console.error(e)}const t0=performance.now();try{drawRoadSmear(c);drawTrails(c);collectHeat();drawHeatFake(c)}catch(e){console.error(e)}RS._spLow=performance.now()-t0}});
 W.mods.push({name:'render',order:95,
  drawLight(c){const rdt=Math.min(.05,Math.max(0,E.rt-lastRT));lastRT=E.rt;autoQuality();if(RS.dbg.off)return;const t0=performance.now();
-  try{drawWindowsLit(c);drawFlares(c);
+  // FIKS3-FX: tid per del (RS.stats.dl, ms glattet; RS.ltFlush=true tvinger raster per del ved måling)
+  const D=RS.stats.dl||(RS.stats.dl={win:0,sweep:0,flare:0,post:0,spd:0}),fl=()=>{if(RS.ltFlush)c.getImageData(0,0,1,1)},PN=()=>performance.now(),tt=(k,t)=>{fl();const n=PN();D[k]+=(n-t-D[k])*.1;return n};
+  try{let t=PN();drawWindowsLit(c);t=tt('win',t);drawCarSweeps(c);t=tt('sweep',t);drawFlares(c);t=tt('flare',t);
    const q=Q();glActive=false;if(q.gl&&RS.post.grade>0){if(!glTried)glInit();glActive=!!GL}
-   post2D(c,rdt);if(glActive&&!postGL(c)){glActive=false}
-   drawSpeedLines(c,rdt);drawConfetti(c,rdt)}catch(e){console.error(e)}
+   post2D(c,rdt);if(glActive&&!postGL(c)){glActive=false}t=tt('post',t);
+   drawSpeedLines(c,rdt);drawConfetti(c,rdt);tt('spd',t)}catch(e){console.error(e)}
   RS.stats.post=RS.stats.post*.9+(performance.now()-t0)*.1}});
 })();
 
@@ -4709,14 +4988,15 @@ const R={};W.raceUI=R;
 /* ---------------- baner (nodeløkker i veinettet: [i,j]) ---------------- */
 // Baner: punkter i meter [x,y,r] (r = hjørneradius) – eller nodeløkker [i,j] i veinettet (nodes).
 // FIKS2-LØP: lange gater gjennom byen + Ringveien rundt byen (senterlinje 45 m utenfor: x/y = −45 og 693) med store svinger.
+// FIKS3-LØP (P2-H): Elvekaia starter tidlig på rettstrekningen (startAt) (første sving ~675 m etter start, før ~405 m).
 // Bykryss tåler r ≈ 20 (bygningene står ≥ 10 m fra krysset), tilkoblingene til ringen r ≈ 40, ringhjørnene r 80.
 const G=72,RA=-45,RB=693;
 const TRACKS=[
- {id:'kaia',name:'Elvekaia',area:'Havna og elva',type:'bane',laps:3,time:'skumring',pts:[[RA-36,144,35],[RB+36,144,35],[RB+36,216,35],[RA-36,216,35]],col:'#3dd6ff',
+ {id:'kaia',name:'Elvekaia',area:'Havna og elva',type:'bane',laps:3,time:'skumring',pts:[[RA-36,144,35],[RB+36,144,35],[RB+36,216,35],[RA-36,216,35]],col:'#3dd6ff',startAt:.16,chic:1,
   desc:'Motorveien langs elva: to kaier på 700 m, to brosvinger og over 200 km/t.'},
- {id:'sentrum',name:'Sentrumsringen',area:'Sentrum',type:'bane',laps:3,time:'dag',pts:[[RA,4*G,71],[RB,4*G,71],[RB,6*G,71],[RA,6*G,71]],col:'#ffd166',
+ {id:'sentrum',name:'Sentrumsringen',area:'Sentrum',type:'bane',laps:3,time:'dag',pts:[[RA,4*G,71],[RB,4*G,71],[RB,6*G,71],[RA,6*G,71]],col:'#ffd166',chic:1,
   desc:'Tvers gjennom sentrum på de lengste gatene, med vide svinger ute på ringen.'},
- {id:'ring',name:'Ringveien',area:'Motorveien rundt byen',type:'bane',laps:2,time:'natt',pts:[[RA,RA,80],[RB,RA,80],[RB,RB,80],[RA,RB,80]],col:'#ff5fa8',
+ {id:'ring',name:'Ringveien',area:'Motorveien rundt byen',type:'bane',laps:2,time:'natt',pts:[[RA,RA,80],[RB,RA,80],[RB,RB,80],[RA,RB,80]],col:'#ff5fa8',chic:2,
   desc:'Fire lange strekk og fire vide svinger. Gass i bånn hele veien.'},
  {id:'broer',name:'Broløkka',area:'Elva og broene',type:'bane',laps:3,time:'natt',pts:[[3*G,RA,40],[7*G,RA,40],[7*G,RB,40],[3*G,RB,40]],col:'#6ec8ff',
   desc:'Nord–sør tvers over byen: to bybroer per runde, lange strekk i nattmørket.'},
@@ -4816,6 +5096,26 @@ function buildLine(P,closed){ // avrundede hjørner (sirkelbue, radius per hjør
  // bredere i svingene: ideallinja kan kutte over fortauskanten (murer og bygninger står ≥ 8,4 m fra krysset)
  for(let k=0;k<M;k++){let km=0;for(let d=-4;d<=4;d++){const j=closed?(k+d+M)%M:cl(k+d,0,M-1);km=max(km,out[j].k)}const o=out[k];o.off=offCity(o.x,o.y);o.hw=!!(W.onHighway&&W.onHighway(o.x,o.y));o.w=o.off?(km>.012?14:12):W.RW+1*cl(km*14,0,1)}
  return{line:out,length}}
+// FIKS3-LØP: s, retning og krumning på nytt etter at linja er flyttet (chikaner); gir ny lengde
+function lineFix(out,closed){const M=out.length;let s=0;for(let k=0;k<M;k++){if(k)s+=hyp(out[k].x-out[k-1].x,out[k].y-out[k-1].y);out[k].s=s}
+ for(let k=0;k<M;k++){const a=out[closed?(k-1+M)%M:max(0,k-1)],b=out[closed?(k+1)%M:min(M-1,k+1)];out[k].a=atan2(b.y-a.y,b.x-a.x)}
+ for(let k=0;k<M;k++){const a=out[closed?(k-3+M)%M:max(0,k-3)],b=out[closed?(k+3)%M:min(M-1,k+3)];out[k].k=abs(E.angDiff(a.a,b.a))/18}
+ return closed?s+hyp(out[0].x-out[M-1].x,out[0].y-out[M-1].y):s}
+// Chikane = slak S innenfor veibredden: linja flyttes ±A sideveis (glatt: 2·sin³·cos, null helning i endene) og banebredden smalner til ~5,2 m
+// ved toppene; dekkstabler markerer den sperrede delen. Toppene ligger ~60 m (by) / 70 m (motorvei) fra hverandre → r ≈ 170–250 m, ≈ 150–190 km/t.
+function addChicanes(line,closed,n,atStart){const M=line.length,runs=[];let cur=null;
+ for(let q=0;q<(closed?M*2:M);q++){const k=q%M,st=line[k].k<.004;if(st){if(!cur){cur={a:q,b:q};runs.push(cur)}else cur.b=q;if(cur.b-cur.a>=M-1)break}else cur=null}
+ const C=[];for(const r of runs){if(closed&&r.a>=M)continue;const len=(r.b-r.a)*3;if(len<420)continue;
+  const has0=closed?(r.a<=0&&r.b>=0)||(r.a<=M&&r.b>=M)||r.a===0:r.a<=20;const atEnd=!closed&&r.b>=M-2;if(has0||atEnd)continue;C.push(r)}
+ if(closed){const r0=runs.find(r=>r.a===0);if(r0){/* start midt i en rettstrekning som også går over linjeslutt */const tail=runs.filter(r=>r.b>=M-1&&r!==r0);for(const t of tail){const i=C.indexOf(t);if(i>=0)C.splice(i,1)}}}
+ const pick=C.length<=n?C:n===1?[C.slice().sort((p,q)=>(q.b-q.a)-(p.b-p.a))[0]]:[C[0],C[C.length-1]].concat(C.slice(1,n-1));
+ if(atStart&&closed){const r0=runs.find(r=>r.a===0);if(r0&&(r0.b-r0.a)*3>520)pick.unshift({a:0,b:r0.b,mid:round(r0.b*atStart)})} // chikane på startstrekningen (andel fra startstreken til svingen)
+ const out=[];pick.forEach((r,ci)=>{const mid=r.mid!=null?r.mid:round((r.a+r.b)/2)%M,W0=line[mid].w||W.RW,hwy=W0>10.5,Lt=hwy?210:180,np=round(Lt/3),i0=mid-floor(np/2),wmin=5.2,A=W0/2-wmin/2-.15,side=ci%2?-1:1;
+  const ch={pts:[],side,W0,i0:((i0%M)+M)%M,np};
+  for(let q=0;q<=np;q++){const k=((i0+q)%M+M)%M,p=line[k],u=q/np,f=2*Math.pow(sin(Math.PI*u),3)*cos(Math.PI*u)/.6495,o=A*f*side,g=Math.pow(abs(f),1.2),nx=-sin(p.a),ny=cos(p.a);
+   ch.pts.push({k,rx:p.x,ry:p.y,a:p.a,o,w:W0-(W0-wmin)*g});p.x+=nx*o;p.y+=ny*o;p.w=W0-(W0-wmin)*g;p.chic=true}
+  out.push(ch)});
+ return out}
 function idealLine(line,closed){const M=line.length,o=[];
  for(let k=0;k<M;k++){let sx=0,sy=0,n=0;for(let d=-7;d<=7;d++){let j=k+d;if(closed)j=(j+M)%M;else j=cl(j,0,M-1);const w=1-abs(d)/8;sx+=line[j].x*w;sy+=line[j].y*w;n+=w}
   let x=sx/n,y=sy/n;const L=line[k],dx=x-L.x,dy=y-L.y,dm=hyp(dx,dy),lim=L.w/2-1.8;if(dm>lim){x=L.x+dx/dm*lim;y=L.y+dy/dm*lim}o.push({x,y})}
@@ -4833,15 +5133,21 @@ function makeTrack(def,type,laps){
  const closed=type!=='sprint'&&def.type!=='sprint';const tp=type||def.type;let {line,length}=buildLine(trackPts(def),closed);
  let startI;
  if(closed){ // start på midten av den lengste rettstrekningen
-  const M=line.length;let best=0,bl=0,cur=0,cs=0;for(let q=0;q<M*2;q++){const k=q%M;if(line[k].k<.004){if(!cur)cs=q;cur++;if(cur>bl&&cur<M){bl=cur;best=cs}}else cur=0}
-  startI=(best+floor(bl*.45))%M;line=line.slice(startI).concat(line.slice(0,startI));let s=0;for(let k=0;k<M;k++){if(k)s+=hyp(line[k].x-line[k-1].x,line[k].y-line[k-1].y);line[k].s=s}startI=0}
+  const M=line.length;let best=0,bl=0,cur=0,cs=0;for(let q=0;q<M*2;q++){const k=q%M;if(line[k].k<.004){if(!cur)cs=q;cur++;if(cur>bl&&cur<M&&(!def.startXY||hyp(line[cs%M].x-def.startXY[0],line[cs%M].y-def.startXY[1])<120)){bl=cur;best=cs}}else cur=0}
+  startI=(best+floor(bl*(def.startAt!=null?def.startAt:.45)))%M;line=line.slice(startI).concat(line.slice(0,startI));let s=0;for(let k=0;k<M;k++){if(k)s+=hyp(line[k].x-line[k-1].x,line[k].y-line[k-1].y);line[k].s=s}startI=0}
  else startI=14;
+ // FIKS3-LØP: chikaner (slak S) midt på de lengste rettstrekningene (ikke startstrekningen) – rytme uten at snittfarten faller
+ if(def.hairW)for(const p of line)if(p.off&&p.w>=14)p.w=def.hairW;
+ const chics=def.chic&&tp!=='drift'?addChicanes(line,closed,def.chic,def.chicStart):[];
+ if(chics.length){length=lineFix(line,closed)}
  const T={id:def.id,name:def.name,area:def.area,type:tp,laps:tp==='sprint'?1:(laps||def.laps),time:def.time,clock:TIMES[def.time],col:def.col,closed,line,length,def,
-  barriers:[],props:[],ramps:[],crowd:[],stands:[],banners:[],checkpoints:[],grid:[],shortcuts:[],signs:[]};
+  barriers:[],props:[],ramps:[],crowd:[],stands:[],banners:[],checkpoints:[],grid:[],shortcuts:[],signs:[],chics,runout:0};
  T.ideal=idealLine(line,closed);
  const M=line.length,L=line;
  const sp=L[startI];T.start={i:startI,x:sp.x,y:sp.y,a:sp.a,w:sp.w,s:sp.s};
- const finI=closed?0:M-26;T.finish={i:finI,x:L[finI].x,y:L[finI].y,a:L[finI].a,w:L[finI].w,s:L[finI].s};
+ // FIKS3-LØP (P1-A): sprintmålet ligger ≥ 110 m (helst 300 m) før enden av linja – utkjøringssone der bilene bremser mykt ned etter målgang
+ let runPts=0;if(!closed){let k=M-1;while(k>startI+40&&L[k].k<.004)k--;runPts=round(cl((L[M-1].s-L[k].s)-80,110,380)/3)}T.runout=runPts*3;
+ const finI=closed?0:max(startI+60,M-1-runPts);T.finish={i:finI,x:L[finI].x,y:L[finI].y,a:L[finI].a,w:L[finI].w,s:L[finI].s};
  if(!closed){T.length=T.finish.s}
  // snarvei
  let skipA=-1,skipB=-1;
@@ -4852,7 +5158,7 @@ function makeTrack(def,type,laps){
  for(let q=1;q<=ncp;q++){let s=closed?T.length*q/(ncp+ (closed?0:0)):T.start.s+(T.finish.s-T.start.s)*q/ncp;if(closed&&q===ncp)s=0;
   if(skipA>=0&&s>skipA-10&&s<skipB+10)s=skipB+14;const p=ptAtS(T,s);T.checkpoints.push({i:p.i,x:p.x,y:p.y,a:p.a,w:p.w,s:closed&&q===ncp?T.length:s,last:q===ncp})}
  // startrutenett
- for(let r=0;r<8;r++){const back=7+floor(r/2)*7.5+(r%2)*3.6,p=ptAtS(T,T.start.s-back),side=(r%2?1:-1)*2.4;T.grid.push({x:p.x-sin(p.a)*side,y:p.y+cos(p.a)*side,a:p.a})}
+ for(let r=0;r<8;r++){const back=7+floor(r/2)*9+(r%2)*4.5,p=ptAtS(T,T.start.s-back),side=(r%2?1:-1)*2.5;/* FIKS3-LØP (P2-H): lengre og mer forskjøvet rutenett */T.grid.push({x:p.x-sin(p.a)*side,y:p.y+cos(p.a)*side,a:p.a})}
  // sperringer for sidegater + publikum bak dem – geometrisk: alle kryss banelinja går gjennom, tilkoblinger og Ringveien
  const nearLine=(x,y,r)=>{const r2=r*r;for(let k=0;k<M;k++){const p=L[k],dx=p.x-x,dy=p.y-y;if(dx*dx+dy*dy<r2)return true}return false};
  const lineDist=(x,y)=>{let b=1e18;for(let k=0;k<M;k++){const p=L[k],d=(p.x-x)**2+(p.y-y)**2;if(d<b)b=d}return sqrt(b)};
@@ -4883,7 +5189,16 @@ function makeTrack(def,type,laps){
      T.barriers.push({x:mx,y:my,a:atan2(by2-ay,bx2-ax),len,kind:'gjerde',rail:true})}}
    last={k,x:p.x,y:p.y,nx,ny}}}
  // sprint: sperring bak start og etter mål
- if(!closed){for(const [i,dir] of[[0,-1],[M-1,1]]){const p=L[i],ax=cos(p.a)*dir,ay=sin(p.a)*dir;T.barriers.push({x:p.x+ax*3,y:p.y+ay*3,a:p.a+Math.PI/2,len:W.RW+W.SW*2+1.2,kind:'betong',dx:ax,dy:ay})}}
+ // FIKS3-LØP: enden av utkjøringssonen er en dekkvegg (myk), ikke betong – bilene er uansett stoppet ~25 m før
+ if(!closed){for(const [i,dir] of[[0,-1],[M-1,1]]){const p=L[i],ax=cos(p.a)*dir,ay=sin(p.a)*dir;T.barriers.push({x:p.x+ax*3,y:p.y+ay*3,a:p.a+Math.PI/2,len:(p.w||W.RW)+W.SW*2+1.2,kind:dir>0?'dekk':'betong',dx:ax,dy:ay})}}
+ // chikaner: kjegler langs kanten av den sperrede delen, øya regnes som gress (W.trackIsland), chevron-skilt på øya
+ T.chev=[];T.islandCells=new Set();let ci2=0;for(const ch of T.chics){ch.isl=[];let run=null;
+  for(const q of ch.pts){const lo=q.o-q.w/2,hi=q.o+q.w/2,bl=q.o>0?lo+ch.W0/2:ch.W0/2-hi,sd=q.o>0?-1:1;// sd: siden som er sperret
+   if(bl>1.1){const e=(sd<0?lo-.3:hi+.3),nx=-sin(q.a),ny=cos(q.a);if((ci2++)%2===0)T.props.push({type:'kjegle',x:q.rx+nx*e,y:q.ry+ny*e,a:0,chic:true});
+    // øya er «gress» for fysikken (W.offRoad → lavt grep og rullemotstand hos BIL): å kutte koster fart, men gir ingen krasj
+    for(let o2=min(e,sd*ch.W0/2);o2<=max(e,sd*ch.W0/2);o2+=1)for(let t2=-1.5;t2<=1.5;t2+=1)T.islandCells.add(floor((q.rx+nx*o2+cos(q.a)*t2)/1.5)*8192+floor((q.ry+ny*o2+sin(q.a)*t2)/1.5));
+    if(!run||run.sd!==sd){run={sd,p:[]};ch.isl.push(run)}run.p.push({x:q.rx,y:q.ry,a:q.a,e,edge:sd*ch.W0/2})}else run=null}
+  for(const r of ch.isl){const m=r.p[floor(r.p.length/2)];if(!m)continue;const nx=-sin(m.a),ny=cos(m.a),o=(m.e+m.edge)/2;T.chev.push({x:m.x+nx*o,y:m.y+ny*o,a:m.a,dir:-r.sd,big:false,chic:true})}}
  // tribuner langs startrettstrekningen
  for(const side of[-1,1]){const p=ptAtS(T,T.start.s+4),o=W.RW/2+W.SW*.55;T.stands.push({x:p.x-sin(p.a)*o*side,y:p.y+cos(p.a)*o*side,a:p.a,len:34,d:2.4,side,seed:side>0?11:29})}
  // kjegler og dekkstabler i svingene
@@ -4893,7 +5208,7 @@ function makeTrack(def,type,laps){
   if(R2()<.55)T.props.push({type:'kjegle',x:p.x+inX*(p.w/2-.6),y:p.y+inY*(p.w/2-.6),a:0});
   if(R2()<.25)T.props.push({type:'dekk',x:p.x-inX*(p.w/2+1.6),y:p.y-inY*(p.w/2+1.6),a:0});k+=2}
  // ramper på lange rettstrekninger
- let run=0,lastR=-999;for(let k=0;k<M;k++){if(L[k].k<.003)run++;else run=0;if(run===16&&L[k].s-lastR>300&&abs(L[k].s-T.start.s)>60&&(!closed||L[k].s<T.length-50)&&(skipA<0||L[k].s<skipA-20||L[k].s>skipB+20)){
+ let run=0,lastR=-999;for(let k=0;k<M;k++){if(L[k].k<.003)run++;else run=0;if(run===16&&!L.slice(max(0,k-30),k+30).some(q=>q.chic)&&L[k].s-lastR>300&&abs(L[k].s-T.start.s)>60&&(!closed||L[k].s<T.length-50)&&(skipA<0||L[k].s<skipA-20||L[k].s>skipB+20)){
    const p=ptAtS(T,L[k].s-12),side=T.ramps.length%2?1:-1,o=2.4;T.ramps.push({x:p.x-sin(p.a)*o*side,y:p.y+cos(p.a)*o*side,a:p.a,len:5.5,w:3.6,h:1.1});lastR=L[k].s;if(T.ramps.length>=2)break}}
  // bannere over banen
  const BTXT=['SVING · GATEKAMP','STUDIO.GRANE','NORDLYS ENERGI','BRÅKMAKER DEKK','TURBO-TORES VERKSTED','RANA RACING'];
@@ -4916,9 +5231,10 @@ function makeTrack(def,type,laps){
     prev=ok?{x,y}:null}}
   for(const b of T.barriers)if(b.wall){const ca=cos(b.a)*b.len/2,sa=sin(b.a)*b.len/2;b.x0=b.x-ca;b.y0=b.y-sa;b.x1=b.x+ca;b.y1=b.y+sa}
   // chevron-skilt på yttersiden av svingene (vendt mot bilene som kommer)
-  T.chev=[];for(const c of T.corners){const n=cl(round((c.s1-c.s0)/10),2,7);for(let q=0;q<n;q++){const pp=ptAtS(T,c.s0+(c.s1-c.s0)*(q+.5)/n),o=(pp.w||10)/2+(offCity(pp.x,pp.y)?4.4:1.7),nx=-sin(pp.a)*-c.dir,ny=cos(pp.a)*-c.dir,x=pp.x+nx*o,y=pp.y+ny*o;
+  T.chev=T.chev||[];for(const c of T.corners){const n=cl(round((c.s1-c.s0)/10),2,7);for(let q=0;q<n;q++){const pp=ptAtS(T,c.s0+(c.s1-c.s0)*(q+.5)/n),o=(pp.w||10)/2+(offCity(pp.x,pp.y)?4.4:1.7),nx=-sin(pp.a)*-c.dir,ny=cos(pp.a)*-c.dir,x=pp.x+nx*o,y=pp.y+ny*o;
     const g=W.groundAt(x,y);if(g==='water'||(W.buildingAt&&W.buildingAt(x,y,.8)))continue;if(T.barriers.some(b=>E.segDist&&E.segDist(x,y,b.x0!=null?b.x0:b.x,b.y0!=null?b.y0:b.y,b.x1!=null?b.x1:b.x,b.y1!=null?b.y1:b.y)<1.2))continue;T.chev.push({x,y,a:pp.a,dir:c.dir,big:c.r<45})}}}
  line.closed=closed;T.ideal.closed=closed;
+ T.warnL=T.corners.concat(T.chics.map(ch=>{const s0=L[ch.i0].s;return{s0,s1:s0+ch.np*3,s:s0+ch.np*1.5,dir:ch.side,ang:.3,r:200,chic:true}})); // svingvarsel også for chikaner
  return T}
 R.makeTrack=makeTrack;R.TRACKS=TRACKS;R.CAREER=CAREER;R.TYPES=TYPES;
 
@@ -4973,7 +5289,7 @@ R.startRace=function(ev){
  // drift: stabilitetshjelpen kveler sladden → av i drift-løp (egen drift-assist hos BIL via W.driftAssist); bremsehjelpen beholdes
  W.assist={abs:as,antispinn:as&&!dr,stabilitet:as&&!dr,bremsehjelp:as};W.driftAssist=dr&&as;
  W.reset();for(const v of W.vehicles)W.remove(v);W.flushKills();W.player.veh=null;
- const T=makeTrack(def,ev.type,ev.laps);if(ev.time&&TIMES[ev.time]){T.time=ev.time;T.clock=TIMES[ev.time]}W.track=T;RS.T=T;W.trackRoad=(x,y)=>T.offCells.has(floor(x/3)*4096+floor(y/3));RS.racers=[];RS.t=0;RS.raceT=0;RS.state='intro';RS.stT=0;RS.finOrder=[];RS.outOrder=[];RS.msgs=[];RS.drift={score:0,combo:0,mult:1,chainT:0,gapT:9,ang:0};RS.result=null;RS.paused=false;RS.photoDone=false;
+ const T=makeTrack(def,ev.type,ev.laps);if(ev.time&&TIMES[ev.time]){T.time=ev.time;T.clock=TIMES[ev.time]}W.track=T;RS.T=T;W.trackRoad=(x,y)=>T.offCells.has(floor(x/3)*4096+floor(y/3));W.trackIsland=T.islandCells&&T.islandCells.size?(x,y)=>T.islandCells.has(floor(x/1.5)*8192+floor(y/1.5)):null;RS.racers=[];RS.t=0;RS.raceT=0;RS.state='intro';RS.stT=0;RS.finOrder=[];RS.outOrder=[];RS.msgs=[];RS.drift={score:0,combo:0,mult:1,chainT:0,gapT:9,ang:0};RS.result=null;RS.paused=false;RS.photoDone=false;
  W.clock=T.clock;W.dayLen=1e9;if(W.weather){W.weather.auto=false;W.weather.target=0;W.weather.rain=0;W.weather.wet=0}
  barrierBodies(T);cityOff();W.setSigns&&W.setSigns(true);if(W.render)W.render.bloomMul=1;
  const S=R.save,pc=carById(S.car),own=S.owned[pc.id]||{up:{},col:pc.cols[0]};
@@ -4982,16 +5298,23 @@ R.startRace=function(ev){
  const slots=[];for(let q=0;q<=nOpp;q++)slots.push(q);
  const pslot=solo?0:nOpp; // spilleren starter bakerst
  const drv=DRIVERS.slice().sort(()=>Math.random()-.5);
- // P2-7: jevnt felt – hver AI får en bil fra klassen med trimming som gir omtrent samme ytelse som spillerens bil (±5 %),
- // biler som er klart sterkere enn spillerens selv uten trim, tas ikke med. Førerstilene blandes.
- const cands=pool.filter(c=>(CLSV[c.cls]||0)===cls&&!(cls===0&&c.id==='bolt'&&ev.career&&ev.career.i<=1)),P0=perfIdx(pc,own.up),used={};let q2=0,ci=0;
- for(let q=0;q<=nOpp;q++){if(q===pslot)continue;const d=drv[q2++%drv.length];const tgt=P0*(1.05-.09*(q/(max(1,nOpp))))*(ev.diff||1);
-  let pick=null,best=null;const order=cands.map((c2,ix)=>[c2,(used[c2.id]||0)*100+((ix-ci+cands.length)%cands.length)]).sort((a,b)=>a[1]-b[1]).map(z=>z[0]); // færrest like biler først (Bolt dukket ellers opp to ganger)
-  for(let tries=0;tries<order.length;tries++){const car=order[tries];let bl=0,be=1e9;for(let lv=0;lv<=3;lv++){const e=abs(perfIdx(car,uLv(lv))-tgt);if(e<be){be=e;bl=lv}}
-   if(!best||be<best.e)best={car,lv:bl,e:be};if(be<=tgt*.08){pick={car,lv:bl};break}} // bilen må kunne trimmes til ±8 % (Trofast henger ellers alltid bakerst)
-  if(!pick&&best)pick=best;
-  ci++;if(!pick)pick={car:pc,lv:0};used[pick.car.id]=(used[pick.car.id]||0)+1;
-  newRacer(q,pick.car,q,{ai:true,name:d.name,style:d.style,skill:d.skill*(ev.diff||1),color:d.col,up:uLv(pick.lv)})}
+ // FIKS3-LØP (P2-A/B): feltet trimmes etter målt tempo (W.carPace fra BIL, lavere = raskere) – perfIdx bommet (Bolt bare 8 % over Spire).
+ // Hver AI får en bil fra spillerens klasse eller lavere som kan trimmes til et tempo i båndet 0,965–1,045 × spillerens (spredt over feltet),
+ // og like biler straffes hardt (B-klassen var 6 × Hammer). Startplassene stokkes etterpå; den raskeste AI-bilen står aldri på første rad.
+ const cands=pool.filter(c=>(CLSV[c.cls]||0)<=cls&&(CLSV[c.cls]||0)>=cls-1&&!(c.id==='bolt'&&ev.career&&ev.career.cls==='C'&&ev.career.i<=1)&&(c.id!=='trofast'||pc.id==='trofast')),used={}; // Trofast (moro-bilen) bare når spilleren kjører den: oppjustert av utjevningen vant den 4 av 9 hurtigløp
+ const paceOf=(car,lv)=>{if(W.carPace&&W.CAR&&W.CAR[car.id]){try{return W.carPace(car.id,uLv(lv))}catch(e){}}return 1/max(.05,perfIdx(car,uLv(lv)))};
+ const P0=W.carPace&&W.CAR&&W.CAR[pc.id]?W.carPace(pc.id,own.up||{}):1/max(.05,perfIdx(pc,own.up));
+ const nA=nOpp,aiCars=[];
+ for(let q=0;q<nA;q++){const tgt=P0*(.965+.08*((q+.5)/max(1,nA)))/(ev.diff||1);let best=null;
+  for(const car of cands){for(let lv=0;lv<=3;lv++){const pc2=paceOf(car,lv),e=abs(pc2/tgt-1),cost=e+(used[car.id]||0)*.05+(CLSV[car.cls]<cls?.012:0)+(car.id===pc.id?.006:0);if(e>.06)continue;if(!best||cost<best.cost)best={car,lv,cost,pace:pc2}}}
+  if(!best){for(const car of cands)for(let lv=0;lv<=3;lv++){const pc2=paceOf(car,lv),e=abs(pc2/tgt-1)+(used[car.id]||0)*.05;if(!best||e<best.cost)best={car,lv,cost:e,pace:pc2}}}
+  if(!best)best={car:pc,lv:0,pace:P0};used[best.car.id]=(used[best.car.id]||0)+1;aiCars.push(best)}
+ // stokk rutenettet (spilleren bakerst som før); raskeste AI (lavest tempo-tall) flyttes bakover hvis den havnet på første rad
+ const order=aiCars.map((a,i)=>i);for(let i=order.length-1;i>0;i--){const j=floor(Math.random()*(i+1));[order[i],order[j]]=[order[j],order[i]]}
+ if(order.length>3){const fast=aiCars.reduce((b,a,i)=>a.pace<aiCars[b].pace?i:b,0),at=order.indexOf(fast);if(at<2){const to=2+floor(Math.random()*(order.length-2));[order[at],order[to]]=[order[to],order[at]]}}
+ RS.fieldInfo=[];let q2=0;
+ for(let q=0;q<=nOpp;q++){if(q===pslot)continue;const a=aiCars[order[q2]],d=drv[q2%drv.length];q2++;RS.fieldInfo.push({slot:q,car:a.car.id,lv:a.lv,pace:+a.pace.toFixed(3)});
+  newRacer(q,a.car,q,{ai:true,name:d.name,style:d.style,skill:d.skill*(ev.diff||1),color:d.col,up:uLv(a.lv)})}
  const pr=newRacer(99,pc,pslot,{ai:false,name:'Du',color:own.col,up:own.up});RS.player=pr;W.player.veh=pr.veh;W.player.mode='car';W.player.x=pr.veh.x;W.player.y=pr.veh.y;
  for(const r of RS.racers)setHold(r.veh,true);
  // spøkelse
@@ -5011,7 +5334,10 @@ const fmt=t=>{if(t==null||!isFinite(t))return'–:––.–';const m=floor(t/60
 const fmtD=d=>(d<0?'−':'+')+abs(d).toFixed(2);
 R.fmt=fmt;
 
-function resetRacer(r,fresh){const T=RS.T,v=r.veh;let s=r.s-8;if(!T.closed)s=max(T.start.s-8,s);const p=ptAtS(T,s);
+function resetRacer(r,fresh){const T=RS.T,v=r.veh;let s=r.s-8;
+ // FIKS3-LØP: andre tilbakestilling på samme sted innen 12 s (rusk/vrak i veien) → sett bilen 14 m foran i stedet for 8 m bak
+ if(r.rsS!=null&&abs(r.s-r.rsS)<16&&RS.raceT-r.rsT<12){s=r.s+14;if(!T.closed)s=min(s,T.finish.s-5)}r.rsS=r.s;r.rsT=RS.raceT;
+ if(!T.closed)s=max(T.start.s-8,s);const p=ptAtS(T,s);
  if(W.resetRacer&&v&&v.body&&!v._dead&&!v._fb&&(fresh||v.inWater||v.wrecked)){W.resetRacer(v,p.x,p.y,p.a,true);v.inWater=false;v.sinkT=0;v.sunk=false;v.surfDrag=0}
  else if(fresh||!v.body||v._dead||v.inWater||v.wrecked){const car=r.car,nv=spawnCar(car,p.x,p.y,p.a,{ai:!r.player,color:r.col,name:r.name,skill:r.skill,style:r.style,up:r.up});if(v&&!v._dead)W.remove(v);if(!nv)return;nv._lr=r;r.veh=nv;setHold(nv,false);
   if(r.player){W.player.veh=nv;W.player.mode='car'}}
@@ -5074,7 +5400,7 @@ function onCross(r){const T=RS.T;if(r.k===1){r.lapStart=RS.raceT;r.cp=0;return}
  if(r.lap>=T.laps)finishRacer(r)}
 function knockOut(r){r.out=true;r.outAt=RS.raceT;if(!r.player){const v=r.veh;setTimeout(()=>{if(v&&!v._dead&&r.out&&RS.racers.includes(r)){W.fx.smoke(v.x,v.y,1.2,'#888');W.remove(v)}},1500)}RS.outOrder.push(r);if(r.veh)setHold(r.veh,true);msg((r.player?'DU':r.name.toUpperCase())+' ER UTE!','#ff6a5a',2,r.player?36:24);W.event('knockout',r.veh.x,r.veh.y,10,{veh:r.veh});
  if(r.player){RS.state='finish';RS.finT=0;W.camDirector.cinematic('finish',{ent:r.veh,dur:3});endSoon(2.6)}}
-function finishRacer(r){if(r.finished)return;r.finished=true;if(!RS.T.closed){const v=r.veh;setTimeout(()=>{if(v&&!v._dead)setHold(v,true)},250)}r.time=RS.raceT;RS.finOrder.push(r);r.place=RS.finOrder.length;W.event('finish',r.veh.x,r.veh.y,12,{veh:r.veh,pos:r.place,time:r.time});
+function finishRacer(r){if(r.finished)return;r.finished=true;startCool(r);r.time=RS.raceT;RS.finOrder.push(r);r.place=RS.finOrder.length;W.event('finish',r.veh.x,r.veh.y,12,{veh:r.veh,pos:r.place,time:r.time});
  if(RS.T.type==='utslag'){for(const o of RS.racers)if(!o.out&&!o.finished&&o!==r){/* resten fortsetter */}}
  // fotofinish
  if(!RS.photoDone){const pl=RS.player;if(pl){const other=r===pl?RS.racers.find(o=>o!==pl&&!o.finished&&abs(o.prog-pl.prog)<5&&!o.out):(!pl.finished&&abs(r.prog-pl.prog)<5?pl:null)||(r===pl&&RS.finOrder.length>1&&RS.raceT-RS.finOrder[RS.finOrder.length-2].time<.25?RS.finOrder[RS.finOrder.length-2]:null);
@@ -5088,6 +5414,18 @@ function finishRacer(r){if(r.finished)return;r.finished=true;if(!RS.T.closed){co
   const f=RS.T.finish,nf=P===1?9:P<=3?6:3;for(let q=0;q<nf;q++)setTimeout(()=>{if(RS.state!=='finish'&&RS.state!=='done')return;if(W.fx.fireworks)W.fx.fireworks(f.x+(Math.random()-.5)*26,f.y+(Math.random()-.5)*26);else fbFirework(f.x+(Math.random()-.5)*24,f.y+(Math.random()-.5)*24)},150+q*260);
   if(W.sfx.crowd)try{W.sfx.crowd(1)}catch(e){}if(W.sfx.sting)try{W.sfx.sting(P===1?'win':P<=3?'finish':'lose')}catch(e){}else if(W.sfx.ui)try{W.sfx.ui('finish')}catch(e){}
   if(r.veh._fb)r.veh._myAI=true;else{r.veh.driver='ai';if(r.veh.racer)r.veh.racer.aiOn=true}r.autoT=0;endSoon(solo?2.6:3.6)}}
+/* FIKS3-LØP (P1-A): etter målgang bremser alle biler mykt ned av seg selv (AI og spiller). De blir «spøkelser» for andre biler
+   (ingen kjedekollisjon i utkjøringen) og tar ikke skade. Sprint: stopp før enden av utkjøringssonen, forskjøvet etter plassering.
+   Rundbane: ned til ~60 km/t og videre rundt i rolig tempo. race.js oppdateres etter racers.js, så styringen her overstyrer AI-ens gass/brems. */
+function startCool(r){const v=r.veh;if(!v||!v.body)return;r.cool={t:0,v0:max(8,v.speed()),place:RS.finOrder.length};v.invulnT=1e5;finGhost(v)}
+function finGhost(v){const CAR=W.CAT&&W.CAT.CAR;if(!CAR||!v.body)return;for(let f=v.body.getFixtureList();f;f=f.getNext()){const m=f.getFilterMaskBits();if(m&CAR)f.setFilterData({categoryBits:f.getFilterCategoryBits(),maskBits:m&~CAR,groupIndex:f.getFilterGroupIndex()})}}
+function coolDown(r,dt){const v=r.veh,C=r.cool,T=RS.T;if(!v||!v.body||v._dead||!C||v.raceHold||RS.state==='podium')return;const c=v.ctrl||(v.ctrl={});C.t+=dt;const sp=v.speed();
+ if(v.invulnT<1e4)v.invulnT=1e5;if((C.t*10|0)%5===0)finGhost(v);if(v.racer){v.racer.nitroWant=false;v.racer.nitroCool=99}
+ let vt,rem=1e9;if(T.closed)vt=max(17,C.v0-4.5*C.t);
+ else{const gap=cl(((T.runout||150)-70)/8,4,9);rem=T.line[T.line.length-1].s-24-gap*(C.place-1)-r.s;const a=cl(C.v0*C.v0/(2*max(30,(T.runout||150)-24-gap*(C.place-1))),5,9.5);vt=min(max(0,C.v0-a*C.t),sqrt(2*a*max(0,rem)))}
+ if(sp>vt+.4){c.throttle=0;c.brake=cl((sp-vt)*.2,.15,.75)}else if(vt<.5){c.throttle=0;c.brake=.7}else{c.brake=0;if(sp>vt-1.5)c.throttle=0;else c.throttle=min(c.throttle==null?.4:c.throttle,.45)}
+ c.nitro=false;c.hand=false;
+ if(!T.closed&&sp<1.5&&(rem<40||C.t>2))setHold(v,true)} // stopp = hold (ellers tror AI-en at den sitter fast og rygger/settes tilbake)
 function fbFirework(x,y){const cs=['#ffd166','#ff5fa8','#6ecbff','#9dff8a','#ff7a3a'],c=cs[floor(Math.random()*cs.length)];E.emit({x,y,n:40,s:22,life:1.2,size:.5,c,drag:2.2,g:0});E.emit({x,y,n:12,s:8,life:.6,size:.9,c:'#ffffff',drag:3})}
 function endSoon(t){RS.endAt=RS.t+t}
 
@@ -5109,7 +5447,7 @@ function updRace(dt,rdt){const T=RS.T;RS.t+=rdt;RS.stT+=rdt;
  const pl=RS.player;
  for(const r of RS.racers){const v=r.veh;if(!v||!v.body){if(v&&v._dead&&RS.state==='race'&&!r.out)resetRacer(r,true);continue}
   if(v._myAI||(!r.player&&!v.raceLine))aiDrive(r,dt);
-  fbNitro(r,dt);updProgress(r,dt);if(r.ghostT>0)r.ghostT-=dt;
+  fbNitro(r,dt);updProgress(r,dt);if(r.ghostT>0)r.ghostT-=dt;if(r.finished&&r.cool)coolDown(r,dt);
   if(RS.state==='race'&&!r.finished&&!r.out){const sp=v.speed();
    // vann eller vrak → ny bil
    const wet=v.inWater||W.groundAt(v.x,v.y)==='water';r.waterT=wet?r.waterT+dt:0;if(r.waterT>(r.player?1.1:.6)||v.wrecked||v._dead){resetRacer(r,true);continue}
@@ -5205,7 +5543,7 @@ function cw(){return min(E.W-28,520)}
 const land=()=>E.W>E.H*1.15;
 
 function menuWorld(){ // byen som bakgrunn i menyene (med trafikk)
- W.trafficOff=false;if(R.needReset||W.raceMode||!W.pl){R.needReset=false;W.raceMode=false;W.track=null;RS.T=null;W.trackRoad=null;RS.racers=[];RS.state='menu';W.dayLen=720;W.reset();menuNoCar()}W.setSigns&&W.setSigns(false);
+ W.trafficOff=false;if(R.needReset||W.raceMode||!W.pl){R.needReset=false;W.raceMode=false;W.track=null;RS.T=null;W.trackRoad=null;W.trackIsland=null;RS.racers=[];RS.state='menu';W.dayLen=720;W.reset();menuNoCar()}W.setSigns&&W.setSigns(false);
  W.input.locked=true;const cd=W.camDirector;cd.active=true;if(!cd.cin||cd.cin.name!=='menu'){cd.reset(W.SIZE/2,W.SIZE/2);cd.cinematic('menu',{cx:W.SIZE*.5,cy:W.SIZE*.5,r:170,z:.62,a0:Math.random()*6})}
  if(W.clock<17||W.clock>21)W.clock=18.6;const K=VK();if(K&&R.scr!=='garage')K.trafficTarget=null}
 function garageWorld(){menuWorld();garageWorld2()}
@@ -5268,13 +5606,21 @@ function gate(c,x,y,a,w,h,txt,o){o=o||{};const nx=-sin(a),ny=cos(a),ax=x+nx*w/2,
 function startLights(k){if(RS.state==='intro')return null;if(RS.state==='countdown'){const lit=floor(RS.stT*5/(3*CDL));return k<lit?'#ff2a1a':null}if(RS.state==='race'&&RS.raceT<2.5)return '#3dff6a';return null}
 function drawOffRoad(c,T){const v=W.cam.view,Rv=W.river;if(!T.offRuns||!T.offRuns.length)return;if(v.x0>-6&&v.x1<W.SIZE+6&&v.y0>-6&&v.y1<W.SIZE+6)return;
  const vis=run=>{if(!run._bb){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of run){x0=min(x0,p.x);y0=min(y0,p.y);x1=max(x1,p.x);y1=max(y1,p.y)}run._bb=[x0-10,y0-10,x1+10,y1+10]}const b=run._bb;return b[2]>v.x0&&b[0]<v.x1&&b[3]>v.y0&&b[1]<v.y1};
- const stroke=(w,col,dash)=>{c.strokeStyle=col;c.lineWidth=w;c.setLineDash(dash||[]);c.beginPath();for(const run of T.offRuns){if(!vis(run))continue;run.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y))}c.stroke();c.setLineDash([])};
+ const stroke=(w,col,dash)=>{c.strokeStyle=col;c.lineWidth=w;c.setLineDash(dash||[]);c.beginPath();for(const run of T.offRuns){if(!vis(run))continue;run.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y))}c.stroke();c.setLineDash([]);
+   if(T.wide&&w>1)for(const run of T.wide){if(!vis(run))continue;c.strokeStyle=col;c.lineWidth=w+run.dw;c.beginPath();run.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));c.stroke()}};
+ // FIKS3-LØP: bredere biter (hairW) tegnes som ekstra strøk over de vanlige 14 m
+ if(T.wide===undefined){T.wide=[];let cur=null;for(const run of T.offRuns)for(const p of run){if(p.w>14.5){if(!cur){cur=[];cur.dw=p.w-14;T.wide.push(cur)}cur.push(p)}else cur=null}if(!T.wide.length)T.wide=null}
  c.lineJoin='round';c.lineCap='butt';const w=14;stroke(w+3,'#565b52');
  // brobiter over elva: lysere kant og mørkere dekke
  if(Rv&&v.y1>Rv.y0&&v.y0<Rv.y1){c.save();c.beginPath();c.rect(v.x0-5,Rv.y0-1,v.x1-v.x0+10,Rv.y1-Rv.y0+2);c.clip();stroke(w+2.4,'#8d8b86');c.restore()}
  stroke(w,'#34373d');
- c.save();c.lineWidth=.2;c.strokeStyle='rgba(235,235,235,.7)';for(const sd of[-1,1]){c.beginPath();for(const run of T.offRuns){if(!vis(run))continue;run.forEach((p,i)=>{const o=(w/2-.5)*sd,x=p.x-sin(p.a)*o,y=p.y+cos(p.a)*o;i?c.lineTo(x,y):c.moveTo(x,y)})}c.stroke()}c.restore();
+ c.save();c.lineWidth=.2;c.strokeStyle='rgba(235,235,235,.7)';for(const sd of[-1,1]){c.beginPath();for(const run of T.offRuns){if(!vis(run))continue;run.forEach((p,i)=>{const o=(max(w,p.w||w)/2-.5)*sd,x=p.x-sin(p.a)*o,y=p.y+cos(p.a)*o;i?c.lineTo(x,y):c.moveTo(x,y)})}c.stroke()}c.restore();
  stroke(.18,'rgba(240,220,120,.75)',[3,3]);c.lineJoin='miter'}
+// chikane-øyer: skravert felt mellom veikanten og dekkstablene (sees godt i fart)
+function drawChicanes(c,T){if(!T.chics)return;for(const ch of T.chics)for(const r of ch.isl){if(!r.bb){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of r.p){x0=min(x0,p.x);y0=min(y0,p.y);x1=max(x1,p.x);y1=max(y1,p.y)}r.bb=[x0-8,y0-8,x1+8,y1+8]}
+  const v=W.cam.view,b=r.bb;if(b[2]<v.x0||b[0]>v.x1||b[3]<v.y0||b[1]>v.y1)continue;
+  const P=(p,o)=>[p.x-sin(p.a)*o,p.y+cos(p.a)*o];c.beginPath();r.p.forEach((p,i)=>{const q=P(p,p.edge);i?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1])});for(let i=r.p.length-1;i>=0;i--){const p=r.p[i],q=P(p,p.e-r.sd*.5);c.lineTo(q[0],q[1])}c.closePath();
+  c.fillStyle='rgba(230,200,60,.28)';c.fill();c.save();c.clip();c.strokeStyle='rgba(255,226,90,.75)';c.lineWidth=.55;c.beginPath();for(let i=0;i<r.p.length;i+=1){const p=r.p[i],q0=P(p,p.edge),q1=P(p,p.e);const ca=cos(p.a),sa=sin(p.a);c.moveTo(q0[0]-ca*2,q0[1]-sa*2);c.lineTo(q1[0]+ca*2,q1[1]+sa*2)}c.stroke();c.restore()}}
 function drawChevrons(c,T){if(!T.chev)return;const t=W.t,night=1-W.daylight();for(const h of T.chev){if(!W.inView(h.x,h.y,4))continue;
   const ca=cos(h.a),sa=sin(h.a),hw=h.big?2.1:1.7,hh=h.big?2.2:1.8,ax=h.x-ca*hw,ay=h.y-sa*hw,bx=h.x+ca*hw,by=h.y+sa*hw,ta=W.persp(ax,ay,hh),tb=W.persp(bx,by,hh),pa=W.persp(ax,ay,.25),pb=W.persp(bx,by,.25);
   c.fillStyle='rgba(0,0,0,.28)';c.fillRect(h.x-.15,h.y-.15,.3,.3);c.strokeStyle='#2a2a2a';c.lineWidth=.14;c.beginPath();c.moveTo(h.x,h.y);const tm=W.persp(h.x,h.y,.3);c.lineTo(tm.x,tm.y);c.stroke();
@@ -5284,7 +5630,7 @@ function drawChevrons(c,T){if(!T.chev)return;const t=W.t,night=1-W.daylight();fo
   for(const off of[-.45,.15]){const P=(u,w2)=>[mx+ux*(u+off)+vx*w2,my+uy*(u+off)+vy*w2];const q=[P(0,-.72),P(.32,0),P(0,.72),P(-.18,.72),P(.14,0),P(-.18,-.72)];c.beginPath();q.forEach((z,i)=>i?c.lineTo(z[0],z[1]):c.moveTo(z[0],z[1]));c.closePath();c.fill()}
   if(night>.3){const bl=.5+.5*sin(t*6+h.x);W.light(h.x,h.y,4,'#ff5a3a',.35*night*bl)}}}
 function drawGround(c){const T=RS.T;if(!T)return;
- drawOffRoad(c,T);
+ drawOffRoad(c,T);drawChicanes(c,T);
  // ramper
  if(!(W.render&&W.render.drawsRamps)&&!W.spawnRacer)for(const r of T.ramps){if(!W.inView(r.x,r.y,8))continue;c.save();c.translate(r.x,r.y);c.rotate(r.a);const g=c.createLinearGradient(-r.len/2,0,r.len/2,0);g.addColorStop(0,'#4a4e56');g.addColorStop(1,'#a8adb6');c.fillStyle=g;c.fillRect(-r.len/2,-r.w/2,r.len,r.w);
   c.fillStyle='#ffd23d';for(let k=0;k<4;k++){c.beginPath();const x0=-r.len/2+.6+k*1.2;c.moveTo(x0,-r.w/2+.3);c.lineTo(x0+.6,0);c.lineTo(x0,r.w/2-.3);c.lineTo(x0-.25,r.w/2-.3);c.lineTo(x0+.35,0);c.lineTo(x0-.25,-r.w/2+.3);c.fill()}
@@ -5310,7 +5656,7 @@ function drawMid(c){const T=RS.T;if(!T)return;drawBarriers(c,T);drawProps(c,T);d
  const g=RS.ghost,pl=RS.player;if(g&&pl&&RS.state==='race'&&pl.k>=1){const f=(RS.raceT-pl.lapStart)/.1,i=floor(f),P=g.p;if(i*3+5<P.length){const u=f-i,x=lerp(P[i*3],P[i*3+3],u),y=lerp(P[i*3+1],P[i*3+4],u),a=P[i*3+2]+E.angDiff(P[i*3+2],P[i*3+5])*u;
   c.save();c.translate(x,y);c.rotate(a);c.globalAlpha=.38;c.fillStyle='#9fe8ff';rrect(c,-2.2,-.95,4.4,1.9,.5);c.fill();c.globalAlpha=.6;c.strokeStyle='#e0faff';c.lineWidth=.12;c.stroke();c.fillStyle='rgba(20,40,60,.5)';c.fillRect(.2,-.75,1.1,1.5);c.restore();c.globalAlpha=1}}}
 function drawHigh(c){const T=RS.T;if(!T)return;
- const night=1-W.daylight();if(night>.25){const L=T.line,v=W.cam.view;for(let k=0;k<L.length;k+=9){const p=L[k];if(p.x<v.x0-20||p.x>v.x1+20||p.y<v.y0-20||p.y>v.y1+20)continue;const o=(k/9)%2?1:-1;W.light(p.x-sin(p.a)*o*6.5,p.y+cos(p.a)*o*6.5,15,'#ffd9a8',.5*night)}for(const cr of T.crowd)if(W.inView(cr.x,cr.y,20))W.light(cr.x,cr.y,12,'#fff0d0',.45*night)}
+ const night=1-W.daylight();if(night>.25){const L=T.line,v=W.cam.view;for(let k=0;k<L.length;k+=9){const p=L[k];if(p.hw&&W.hwLamps&&(p.x<-30||p.x>W.SIZE+30||p.y<-30||p.y>W.SIZE+30))continue;if(p.x<v.x0-20||p.x>v.x1+20||p.y<v.y0-20||p.y>v.y1+20)continue;const o=(k/9)%2?1:-1;W.light(p.x-sin(p.a)*o*6.5,p.y+cos(p.a)*o*6.5,15,'#ffd9a8',.5*night)}for(const cr of T.crowd)if(W.inView(cr.x,cr.y,20))W.light(cr.x,cr.y,12,'#fff0d0',.45*night)}
  gate(c,T.start.x,T.start.y,T.start.a,T.start.w+W.SW*2,6.2,T.closed?'START · MÅL':'START',{checker:true,lights:startLights,light:'#ffe6b0',bh:1.5});
  if(!T.closed)gate(c,T.finish.x,T.finish.y,T.finish.a,T.finish.w+W.SW*2,6.2,'MÅL',{checker:true,light:'#ffe6b0',bh:1.5});
  for(const b of T.banners){if(!W.inView(b.x,b.y,14))continue;gate(c,b.x,b.y,b.a,b.w,5,b.txt,{bg:'#14161d',tc:T.col,bh:1})}
@@ -5318,8 +5664,11 @@ function drawHigh(c){const T=RS.T;if(!T)return;
  // navnelapper: bare de 3 nærmeste (innen 60 m), små og gjennomsiktige – tones mer ut i høy fart
  const pl=RS.player;if((RS.state==='race'||RS.state==='countdown')&&pl&&pl.veh){const pv=pl.veh,psp=pv.body?pv.speed():0,near=[];
   for(const r of RS.racers){if(r.player||!r.veh||!r.veh.body||r.out||!W.inView(r.veh.x,r.veh.y,4))continue;const d=hyp(r.veh.x-pv.x,r.veh.y-pv.y);if(d<60)near.push([d,r])}
-  near.sort((a,b)=>a[0]-b[0]);const z=W.cam.z,fa=RS.state==='countdown'?.7:cl(.62-(psp-20)*.008,.34,.62);
-  for(let q=0;q<min(3,near.length);q++){const [d,r]=near[q],v=r.veh,p=W.persp(v.x,v.y,2.6);c.save();c.globalAlpha=fa*cl(1.4-d/50,.4,1);c.translate(p.x,p.y-1);c.scale(1/z,1/z);
+  // FIKS3-LØP (P2-C): navnelappene tones bort mellom 90 og 120 km/t (av over 120), og de tegnes ikke når de ville dekke en bil
+  near.sort((a,b)=>a[0]-b[0]);const z=W.cam.z,kmh=psp*3.6,fa=RS.state==='countdown'?.7:cl(.62-(psp-20)*.008,.34,.62)*cl((120-kmh)/30,0,1);
+  for(let q=0;q<min(3,near.length)&&fa>.02;q++){const [d,r]=near[q],v=r.veh,p=W.persp(v.x,v.y,2.6);
+   {const hw=(r.name.split(' ')[0].length*6+20)/2/z+1.2,hh=7/z+1.2,cy=p.y-1;let hitCar=false;for(const o of RS.racers){if(o===r||!o.veh||!o.veh.body)continue;const op=W.persp(o.veh.x,o.veh.y,.7);if(abs(op.x-p.x)<hw&&abs(op.y-cy)<hh){hitCar=true;break}}if(hitCar)continue}
+   c.save();c.globalAlpha=fa*cl(1.4-d/50,.4,1);c.translate(p.x,p.y-1);c.scale(1/z,1/z);
    const lab=r.pos+' '+r.name.split(' ')[0];c.font='700 10px '+FONTS;const w=c.measureText(lab).width+11;c.fillStyle='rgba(10,12,18,.6)';rrect(c,-w/2,-7,w,14,7);c.fill();c.fillStyle=r.col;c.fillRect(-w/2+4,-3.5,2,7);c.fillStyle='#fff';c.textAlign='center';c.textBaseline='middle';c.fillText(lab,2.5,.5);c.restore()}}
  if(pl&&pl.veh&&RS.state==='race'&&!pl.finished){const v=pl.veh,tp=ptAtS(T,pl.s+34),a=atan2(tp.y-v.y,tp.x-v.x),d=5.5+min(2,v.speed()*.05),x=v.x+cos(a)*d,y=v.y+sin(a)*d,p=W.persp(x,y,1.5);
   c.save();c.translate(p.x,p.y);c.rotate(a);c.globalAlpha=.85;c.fillStyle=T.col;c.shadowColor=T.col;c.shadowBlur=8;c.beginPath();c.moveTo(1.3,0);c.lineTo(-.6,-.8);c.lineTo(-.25,0);c.lineTo(-.6,.8);c.closePath();c.fill();c.restore()}
@@ -5390,9 +5739,10 @@ function drawRaceHUD(c){const T=RS.T,pl=RS.player;if(!T||!pl)return;const W2=E.W
  // rivaler: den foran og den bak, etter første sjekkpunkt
  let topH=sy+sh;
  if(!solo&&RS.order&&RS.state==='race'&&(pl.cp>0||pl.k>1||!T.closed&&pl.prog>60)){const ord=RS.order,i=pl.pos-1,list=[];if(ord[i-1])list.push([ord[i-1],'▲']);if(ord[i+1])list.push([ord[i+1],'▼']);
-  let yy=sy+sh+(RS.delta&&RS.delta.t<3&&rx-x<=150?30:14),xx=mb.land?mb.x+mb.s+50:sx;const sp=max(10,pl.veh.speed?pl.veh.speed():10);
-  for(const [r,ic] of list){const gap=(r.prog-pl.prog)/sp,lab=ic+' '+(r.out?'ute':r.name.split(' ')[0])+(r.out?'':' '+abs(gap).toFixed(1)+'s');c.font='700 11px '+FONTS;const w=c.measureText(lab).width+16;
-   c.fillStyle='rgba(8,10,16,.55)';rrect(c,xx,yy-9,w,18,9);c.fill();c.fillStyle=r.col||'#fff';c.fillRect(xx+4,yy-5,2,10);E.txt(lab,xx+9,yy,11,ic==='▲'?'#ff9a8a':'#9cffc0','left',700);xx+=w+6}topH=yy+10}
+  // FIKS3-LØP: liggende = rivalene inne i toppstripa (feltet for kameraet blir ~30 px høyere langs den korte aksen)
+  const inl=L2&&rx-x>380;let yy=inl?sy+sh/2+1:sy+sh+(RS.delta&&RS.delta.t<3&&rx-x<=150?30:14),xx=inl?x+112:mb.land?mb.x+mb.s+50:sx;const sp=max(10,pl.veh.speed?pl.veh.speed():10);
+  for(const [r,ic] of list){const gap=(r.prog-pl.prog)/sp,lab=ic+' '+(r.out?'ute':r.name.split(' ')[0])+(r.out?'':' '+abs(gap).toFixed(1)+'s');c.font='700 11px '+FONTS;const w=c.measureText(lab).width+16;if(inl&&xx+w>rx-140)break;
+   c.fillStyle='rgba(8,10,16,.55)';rrect(c,xx,yy-9,w,18,9);c.fill();c.fillStyle=r.col||'#fff';c.fillRect(xx+4,yy-5,2,10);E.txt(lab,xx+9,yy,11,ic==='▲'?'#ff9a8a':'#9cffc0','left',700);xx+=w+6}if(!inl)topH=yy+10}
  drawMinimap(c);
  // zoom: små knapper under minikartet
  if(mb.land){btnIcon(c,mb.x+mb.s+8,mb.y,34,mb.s/2-3,'+',()=>W.setZoom((W.zoomMul||1)*1.2));btnIcon(c,mb.x+mb.s+8,mb.y+mb.s/2+3,34,mb.s/2-3,'−',()=>W.setZoom((W.zoomMul||1)/1.2))}
@@ -5401,10 +5751,10 @@ function drawRaceHUD(c){const T=RS.T,pl=RS.player;if(!T||!pl)return;const W2=E.W
  const Rr=W.ctrlRects(),btop=min(...Object.values(Rr).map(r=>r.y)),bleft=min(...Object.values(Rr).map(r=>r.x));
  if(L2){const sr=min(50,H*.13);drawSpeedo(c,bleft-sr-26,H-sr-34,sr)}else drawSpeedoDigital(c,W2-12,btop-12);
  // kameraet holder bilen i det frie feltet
- W.camDirector.safe=L2?{t:topH,b:40,l:0,r:W2-bleft+40,m:40}:{t:topH,b:H-btop+20,l:0,r:0,m:60};
+ W.camDirector.safe=L2?{t:topH,b:14,l:0,r:W2-bleft+40,m:40}:{t:topH,b:H-btop+20,l:0,r:0,m:60};
  // svingvarsel: neste sving i løpet av ~2,6 s (minst 45 m) – skilt med chevroner i svingretningen, farge etter hvor krapp den er
  if(RS.state==='race'&&!pl.finished&&T.corners&&T.corners.length&&pl.veh&&pl.veh.body){const sp=max(8,pl.veh.speed()),ps=pl.s,Lt=T.length;let nc=null,nd=1e9;
-  for(const cn of T.corners){let d=cn.s0-ps;if(T.closed)d=((d%Lt)+Lt)%Lt;if(d>=0&&d<nd){nd=d;nc=cn}}
+  for(const cn of (T.warnL||T.corners)){let d=cn.s0-ps;if(T.closed)d=((d%Lt)+Lt)%Lt;if(d>=0&&d<nd){nd=d;nc=cn}}
   const lim=max(45,sp*2.6);if(nc&&nd<lim){const u=1-nd/lim,a=cl(u*3,0,1)*(nd<sp*.9?.75+.25*sin(E.rt*14):1),col=nc.r<30?'#ff4a3a':nc.r<60?'#ffa63a':'#ffe07a',bw=118,bh=38,bx=W2/2-bw/2,by=topH+6;
    card(c,bx,by,bw,bh,{bg:'rgba(8,10,16,.7)',r:12,a});c.save();c.globalAlpha=a;c.fillStyle=col;const n=nc.r<30?3:nc.r<60?2:1,dir=nc.dir;
    for(let q=0;q<n;q++){const cx=bx+30+(q-(n-1)/2)*15*dir,cy=by+bh/2;c.beginPath();c.moveTo(cx-5*dir,cy-11);c.lineTo(cx+6*dir,cy);c.lineTo(cx-5*dir,cy+11);c.lineTo(cx-10*dir,cy+11);c.lineTo(cx+1*dir,cy);c.lineTo(cx-10*dir,cy-11);c.closePath();c.fill()}
@@ -5467,7 +5817,9 @@ function scrCareer(c){const W2=E.W,H=E.H,w=cw(),x=(W2-w)/2;bgShade(c,1.1);header
  const S=R.save;let y=98;const tw=(w-3*8)/4;
  CLASSES.forEach((cl2,i)=>{const un=S.unlocked[cl2.id];btn(c,x+i*(tw+8),y,tw,52,(un?'':'🔒 ')+cl2.id,un?()=>{R.sel.cls=cl2.id}:()=>{msg2('Låses opp med topp 3 i finalen før')},{on:R.sel.cls===cl2.id,sub:cl2.sub,size:18,r:14,dis:!un})});
  y+=66;const cls=R.sel.cls,list=CAREER[cls],done=list.filter((e,i)=>evDone(cls,i)).length;
- E.txt(CLASSES.find(q=>q.id===cls).name+' – '+done+'/'+list.length+' fullført',x,y,14,'rgba(255,255,255,.75)','left',700);y+=18;
+ E.txt(CLASSES.find(q=>q.id===cls).name+' – '+done+'/'+list.length+' fullført',x,y,14,'rgba(255,255,255,.75)','left',700);
+ {const pc=carById(S.car);if((CLSV[pc.cls]||0)<(CLSV[cls]||0))E.txt(cls+'-bil anbefales',x+w,y,12,'#ffb36b','right',800)} // FIKS3-LØP (P2-B): tydelig at klassen er laget for en sterkere bil
+ y+=18;
  const nc=land()?2:1,rows=Math.ceil(list.length/nc),bh=min(76,(H-y-20)/rows-8),y0c=y,x0c=x,w0=w,cwid=nc>1?(w0-10)/2:w0;
  list.forEach((ev,i)=>{const x=x0c+(nc>1?(i%2)*(cwid+10):0),w=cwid;y=y0c+(nc>1?floor(i/2):i)*(bh+8);const T=TRACKS.find(t=>t.id===ev.t),un=eventUnlocked(cls,i),res=S.career[cls+i];const solo=ev.type==='drift'||ev.type==='tid';
   const resTxt=res==null?'':solo?['','🥇 Gull','🥈 Sølv','🥉 Bronse','Ingen medalje'][res]:res+'. plass';
@@ -5575,7 +5927,7 @@ function scrPause(c){const W2=E.W,H=E.H,w=min(cw(),360),x=(W2-w)/2;c.fillStyle='
 function clearRace(){ // P1-3: alle racerbiler bort, spilleren uten bil, lyden ryddet – før menybyen bygges
  if(R.scr==='pause')sfxCall('pause',false);
  for(const r of RS.racers)if(r.veh&&!r.veh._dead)W.remove(r.veh);for(const v of W.vehicles)if(v._lr||v.racer||v.driver==='player'||v.driver==='ai'&&v.car)W.remove(v);
- try{W.flushKills()}catch(e){}W.player.veh=null;W.player.mode='meny';RS.racers=[];RS.state='menu';W.track=null;RS.T=null;W.trackRoad=null;W.raceMode=false;W.raceNoExplode=false;W.driftAssist=false;
+ try{W.flushKills()}catch(e){}W.player.veh=null;W.player.mode='meny';RS.racers=[];RS.state='menu';W.track=null;RS.T=null;W.trackRoad=null;W.trackIsland=null;W.raceMode=false;W.raceNoExplode=false;W.driftAssist=false;
  W.camDirector.safe=null;if(W.render)W.render.bloomMul=1;sfxCall('stopAll');W.event('race_leave',0,0,1,{});R.needReset=true}
 function sfxCall(fn,a){if(W.sfx&&typeof W.sfx[fn]==='function')try{W.sfx[fn](a)}catch(e){}}
 function leaveRace(){const ev=RS.ev;W.input.locked=true;if(W.sfx.music&&W.sfx.music.stop)try{W.sfx.music.stop()}catch(e){}clearRace();R.go(ev&&ev.career?'career':ev?'quick':'main')}

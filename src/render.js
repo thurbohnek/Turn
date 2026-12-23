@@ -177,13 +177,15 @@ function drawRamps(c){const T=W.track;if(!T||!T.ramps||!T.ramps.length)return;W.
    ===================================================================== */
 function drawWindowsLit(c){const night=SUN.night;if(night<.3||!Q().win)return;const t0=performance.now(),v=W.cam.view,K=W.PERS,CX=W.cam.x,CY=W.cam.y,z=W.cam.z;
  c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);c.translate(E.W/2+E.sx,E.H/2+E.sy);c.rotate(E.sr);c.translate(-E.W/2,-E.H/2);c.translate(E.W/2,E.H/2);c.scale(z,z);c.translate(-CX,-CY);
- c.globalCompositeOperation='lighter';const a1=Math.min(1,(night-.3)*1.6);
+ c.globalCompositeOperation='lighter';
+ // FIKS3-FX (P2-F): langt ute (z < 3,6 px/m, dvs. høy fart) lyser bare annethvert vindu i dette laget, litt sterkere (vinduene i destruction.js er uendret)
+ const thin=RS.winThin===false?1:z<3.6?2:1,a1=Math.min(1,(night-.3)*1.6)*(thin>1?1.35:1);
  const PX=(x,h)=>x+(x-CX)*h*K,PY=(y,h)=>y+(y-CY)*h*K;
  c.beginPath();let n=0;
  for(const b of W.buildings){if(b.ruined||b.collapsing||b.round||b.power===false||(b.burning||0)>.05)continue;const mg=W.viewMargin&&!(W.DS&&W.DS.cull===false)?W.viewMargin(1.5):30;if(b.x1<v.x0-mg||b.x0>v.x1+mg||b.y1<v.y0-mg||b.y0>v.y1+mg)continue;const h=b.hgt;if(h<=5)continue;if(b.hp<b.hpMax*.75)continue;
   const fl=Math.floor(h/3.2);const gnx=b.gnx||Math.max(1,Math.round(b.w/3.5)),gny=b.gny||Math.max(1,Math.round(b.h/3.5));
   const face=(ax,ay,bx,by,ncol)=>{const mx=(ax+bx)/2,my=(ay+by)/2,proj=Math.hypot(PX(mx,h)-mx,PY(my,h)-my)/(h/3.2);if(proj<.45)return;const ew=Math.abs(ax-bx)<.01,colW=Math.hypot(bx-ax,by-ay)/ncol,ws=Math.min(1,colW*.42),wh=Math.min(.8,proj*.55),WW=(ew?wh:ws)*1.25,WH=(ew?ws:wh)*1.25;
-   for(let f=0;f<fl;f++){const hh=(f+.55)*3.2*(h/(fl*3.2));if(hh<.4||hh>h-.4)continue;for(let q=0;q<ncol;q++){const rnd1=((b.id*31+f*7+q*13)%10)/10;if(!(rnd1<.45+(b.res?.2:0)))continue;const u=(q+.5)/ncol,X=PX(lerp(ax,bx,u),hh),Y=PY(lerp(ay,by,u),hh);c.rect(X-WW/2,Y-WH/2,WW,WH);n++}}};
+   for(let f=0;f<fl;f++){const hh=(f+.55)*3.2*(h/(fl*3.2));if(hh<.4||hh>h-.4)continue;for(let q=0;q<ncol;q++){const rnd1=((b.id*31+f*7+q*13)%10)/10;if(!(rnd1<.45+(b.res?.2:0)))continue;if(thin>1&&((b.id*7+f*3+q*5)%thin))continue;const u=(q+.5)/ncol,X=PX(lerp(ax,bx,u),hh),Y=PY(lerp(ay,by,u),hh);c.rect(X-WW/2,Y-WH/2,WW,WH);n++}}};
   if(CY>b.y1)face(b.x0,b.y1,b.x1,b.y1,gnx);else if(CY<b.y0)face(b.x0,b.y0,b.x1,b.y0,gnx);
   if(CX>b.x1)face(b.x1,b.y0,b.x1,b.y1,gny);else if(CX<b.x0)face(b.x0,b.y0,b.x0,b.y1,gny)}
  if(n){c.fillStyle='rgba(255,176,92,'+((Q().bloom>=2?.18:.28)*a1).toFixed(3)+')';c.fill()}
@@ -231,12 +233,17 @@ function emissive(x,bw,bh,night,spl){const L=W.lights,sprF=W.fx&&W.fx._lightSpr,
  if(SP&&nS){SP.out(EA,EI,0,0,0);x.putImageData(EI,0,0)}x.globalAlpha=1;return nS>0}
 // fx.js kaller denne mens lyskartet (multiply) bygges: vignett og varm solside bakes inn gratis
 let VM=null;
-RS.bakeLM=function(x,w,h){if(RS.dbg.off)return;x.setTransform(1,0,0,1,0,0);
+// FIKS3-FX (P2-F): også motorens vignett (E.drawVig: svart 0→0,55 fra 0,45·R til R, R = halve diagonalen) bakes inn her som grå multiply
+// (gradient i lyskartets oppløsning, ~0,1 ms mot ~1 ms for E.drawVig i full oppløsning). Returnerer true → fx.js setter E.noVig for bildet.
+RS.bakeVig=true;
+RS.bakeLM=function(x,w,h,LM,LS){if(RS.dbg.off)return false;x.setTransform(1,0,0,1,0,0);let baked=false;
+ if(RS.bakeVig&&E.vig&&LS>0){const cx=(E.W/2+(LM||0))*LS,cy=(E.H/2+(LM||0))*LS,R=Math.hypot(E.W,E.H)/2*LS,g=x.createRadialGradient(cx,cy,R*.45,cx,cy,R);g.addColorStop(0,'rgb(255,255,255)');g.addColorStop(1,'rgb(115,115,115)');
+  x.globalCompositeOperation='multiply';x.globalAlpha=1;x.fillStyle=g;x.fillRect(0,0,w,h);baked=true}
  const k=(SUN.night*.45+SUN.warm*.2)*RS.post.vignette;if(k>.02){if(!VM){VM=mk(128,128);const v=VM.getContext('2d');v.fillStyle='#fff';v.fillRect(0,0,128,128);const g=v.createRadialGradient(64,64,34,64,64,91);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(.7,'rgba(0,0,0,.3)');g.addColorStop(1,'rgba(0,0,0,1)');v.fillStyle=g;v.fillRect(0,0,128,128)}
   x.globalCompositeOperation='multiply';x.globalAlpha=Math.min(1,k);x.drawImage(VM,0,0,w,h)}
  const ws=SUN.warm*SUN.k;if(ws>.05){const ax=-Math.cos(SUN.a),ay=-Math.sin(SUN.a),gx=w/2+ax*w*.7,gy=h/2+ay*h*.7,g=x.createRadialGradient(gx,gy,0,gx,gy,Math.hypot(w,h)*.8);
   g.addColorStop(0,'rgba(255,170,90,'+(.45*ws).toFixed(3)+')');g.addColorStop(.5,'rgba(255,120,70,'+(.12*ws).toFixed(3)+')');g.addColorStop(1,'rgba(0,0,0,0)');x.globalCompositeOperation='lighter';x.globalAlpha=1;x.fillStyle=g;x.fillRect(0,0,w,h)}
- x.globalCompositeOperation='source-over';x.globalAlpha=1};
+ x.globalCompositeOperation='source-over';x.globalAlpha=1;return baked};
 // vignetter i full lerretsoppløsning, tegnet 1:1 og bare utenfor den gjennomsiktige midten (VG: indre radius 70/256)
 const FV=[null,null],FVk=['',''];let FVR=null,FVRk='';
 function fullVig(c,src,slot,cw,ch){const key=cw+'x'+ch;if(FVk[slot]!==key||!FV[slot]){const v=FV[slot]||mk(cw,ch);v.width=cw;v.height=ch;const x=v.getContext('2d');x.imageSmoothingEnabled=true;x.drawImage(src,0,0,cw,ch);FV[slot]=v;FVk[slot]=key}
@@ -332,8 +339,10 @@ function postGL(c){if(!GL)return false;const t0=performance.now(),gl=GL.gl,cw=E.
    • bilspor: luftkjølvann og «etterbilder» bak racerne, baklysstriper i mørket
    • varmeflimmer bak eksosen, vibrasjon over ~150 km/t og ved nitro, blå/hvite nitrokanter
    Strekene er få og billige (ingen fullskjermlag), antallet følger W.render.quality. */
-const SPQ={'høy':{g:80,w:30,tr:8,heat:3,ghost:2},medium:{g:60,w:22,tr:6,heat:2,ghost:2},lav:{g:40,w:14,tr:3,heat:1,ghost:1}};
-const GP=[],WL=[];const SPV={k:0,kh:0,nit:0,li:-1,sp:0,ux:1,uy:0,vib:0,t:0,cin:0};RS.speedFx={on:true,ground:1,wind:1,trail:1,heat:1,vib:1,edge:1};
+// FIKS3-FX: auto lander på 'lav' i stående modus (QA-3 P2-G) → lav får samme mengde streker og vindlinjer som medium (de koster 0,2–0,5 ms),
+// og alle nivåer får «fartsrus» (ru): få, store streker + mørke kantbånd langs fartsretningen, tegnet 1:1 (se drawSpeedRush)
+const SPQ={'høy':{g:80,w:30,tr:8,heat:3,ghost:2,ru:14},medium:{g:60,w:22,tr:6,heat:2,ghost:2,ru:12},lav:{g:60,w:22,tr:4,heat:1,ghost:1,ru:9}};
+const GP=[],WL=[];const SPV={k:0,kh:0,nit:0,li:-1,sp:0,ux:1,uy:0,vib:0,t:0,cin:0};RS.speedFx={on:true,ground:1,wind:1,trail:1,heat:1,vib:1,edge:1,rush:1,goose:1};
 const R=Math.random;
 function spdQ(){return SPQ[RS._q]||SPQ.medium}
 function nearLine(L,x,y){const n=L.length;let li=SPV.li,bd=1e9;if(li>=0&&li<n){for(let d=-10;d<=10;d++){const i=(li+d+n)%n,p=L[i],q=(p.x-x)*(p.x-x)+(p.y-y)*(p.y-y);if(q<bd){bd=q;SPV._b=i}}if(bd<400){SPV.li=SPV._b;return SPV.li}}
@@ -379,7 +388,7 @@ function drawWindLines(c,dt){const kh=SPV.kh*RS.speedFx.wind,P=W.player,v=P.veh;
  const q=spdQ(),N=Math.round(q.w*cl(kh,.3,1.2)),ux=SPV.ux,uy=SPV.uy,nx=-uy,ny=ux,cs=carScr(v),D=Math.hypot(E.W,E.H)*.62,sp=SPV.sp,z=W.cam.z,nit=SPV.nit;
  while(WL.length<N)WL.push({a:(R()*2-1)*D,o:0,s:0,l:0,w:0,c:0,dead:1});if(WL.length>N)WL.length=N;
  const S=sp*z*2.2+500;c.lineCap='round';
- for(const l of WL){if(l.dead||l.a<-D-l.l){l.dead=0;l.a=D*(.6+R()*.5);let o=0;for(let t=0;t<4;t++){o=(R()*2-1)*D;if(Math.abs(o)>45)break}l.o=o;l.s=.75+R()*.6;l.l=(40+R()*90)*(.6+kh*.6);l.w=.7+R()*1.6;l.c=R()<.5?1:0}
+ for(const l of WL){if(l.dead||l.a<-D-l.l){l.dead=0;l.a=D*(.6+R()*.5);let o=0;for(let t=0;t<4;t++){o=(R()*2-1)*D;if(Math.abs(o)>45)break}l.o=o;l.s=.75+R()*.6;l.l=(60+R()*130)*(.6+kh*.6);l.w=1+R()*1.8;l.c=R()<.5?1:0}
   l.a-=S*l.s*dt;const x0=cs.x+ux*l.a+nx*l.o,y0=cs.y+uy*l.a+ny*l.o,x1=x0+ux*l.l,y1=y0+uy*l.l;
   if((x0<-20&&x1<-20)||(x0>E.W+20&&x1>E.W+20)||(y0<-20&&y1<-20)||(y0>E.H+20&&y1>E.H+20))continue;
   const ow=sstep(26,150,Math.abs(l.o)),ed=Math.max(Math.abs(x0-E.W/2)/(E.W/2),Math.abs(y0-E.H/2)/(E.H/2)),ew=.55+.45*cl(ed,0,1);
@@ -392,9 +401,10 @@ function drawRoadSmear(c){const k=SPV.k*RS.speedFx.ground,T=W.track,P=W.player;i
  const seg=(off,col,lw,al,dash)=>{c.globalAlpha=al;c.strokeStyle=col;c.lineWidth=lw;c.beginPath();let st=false;
   for(let d=-34;d<=40;d++){let i=li+d;if(cl0)i=(i+n)%n;else if(i<0||i>=n){st=false;continue}const q=L[i],a=q.a||0,x=q.x-Math.sin(a)*off,y=q.y+Math.cos(a)*off;if(!W.inView(x,y,4)){st=false;continue}if(!st){c.moveTo(x,y);st=true}else c.lineTo(x,y)}c.stroke()};
  c.save();c.lineCap='round';c.lineJoin='round';
- seg(0,'#f2c94c',.16+.1*k,.42*k);                       // midtstripa
- const w=(L[li].w||10)/2;seg(w-.3,'#ffffff',.14+.12*k,.3*k);seg(-(w-.3),'#ffffff',.14+.12*k,.3*k); // kantlinjer
- seg(w+.15,'#e6e2da',.35,.22*k);seg(-(w+.15),'#e6e2da',.35,.22*k);                                    // kantstein
+ const mpx=1.4/Math.max(.5,W.cam.z); // FIKS3-FX: minst ~1,4 px bred også når kameraet er langt ute (før < 1 px ved 200 km/t)
+ seg(0,'#f2c94c',Math.max(mpx*1.2,.16+.1*k),.55*k);                       // midtstripa
+ const w=(L[li].w||10)/2;seg(w-.3,'#ffffff',Math.max(mpx,.14+.12*k),.4*k);seg(-(w-.3),'#ffffff',Math.max(mpx,.14+.12*k),.4*k); // kantlinjer
+ seg(w+.15,'#e6e2da',Math.max(mpx,.35),.28*k);seg(-(w+.15),'#e6e2da',Math.max(mpx,.35),.28*k);                                    // kantstein
  c.restore();c.globalAlpha=1}
 // bilspor (i verdensrom, under bilene): luftkjølvann, etterbilder og dekkstriper
 function drawTrails(c){if(!RS.speedFx.on||!RS.speedFx.trail)return;const L=W.racers&&W.racers.length?W.racers:null;if(!L)return;const q=spdQ(),pv=W.player.veh;let n=0;
@@ -402,12 +412,14 @@ function drawTrails(c){if(!RS.speedFx.on||!RS.speedFx.trail)return;const L=W.rac
  for(const v of L){if(!v||v._dead||!v.body||!ok(v.x))continue;if(!W.inView(v.x,v.y,12))continue;let vx=0,vy=0;try{const lv=v.body.getLinearVelocity();vx=lv.x;vy=lv.y}catch(_){continue}
   const sp=Math.hypot(vx,vy),k=sstep(18,44,sp)*(v.nitroOn?1.25:1);if(k<.04)continue;if(++n>q.tr)break;
   const ux=vx/sp,uy=vy/sp,nx=-uy,ny=ux,len=v.len||4.4,wid=(v.wid||1.9),mine=v===pv,a=v.a||0,co=Math.cos(a),si=Math.sin(a),z0=v.z||0;
-  const rx=v.x-co*len*.48,ry=v.y-si*len*.48,Lt=sp*(.09+.09*k)*(mine?1.15:1);
+  const rx=v.x-co*len*.48,ry=v.y-si*len*.48,Lt=sp*(.09+.09*k)*(mine?1.7:1); // FIKS3-FX: spillerens kjølvann ~50 % lengre og lysere
   // etterbilder i bilens farge (bevegelsesuskarphet på selve bilen)
   if(q.ghost&&v.color){c.fillStyle=v.color;for(let g=1;g<=q.ghost;g++){const o=sp*.03*g*(.6+k*.6);c.globalAlpha=(.3/g)*k;c.save();c.translate(v.x-ux*o,v.y-uy*o-z0*.3);c.rotate(a);c.fillRect(-len/2,-wid/2,len,wid);c.restore()}}
   // luftkjølvann: lys kile bak bilen
-  const g=c.createLinearGradient(rx,ry,rx-ux*Lt,ry-uy*Lt);g.addColorStop(0,'rgba(255,255,255,'+(.5*k).toFixed(3)+')');g.addColorStop(1,'rgba(255,255,255,0)');
-  c.globalAlpha=1;c.fillStyle=g;c.beginPath();c.moveTo(rx+nx*wid*.45,ry+ny*wid*.45);c.lineTo(rx-nx*wid*.45,ry-ny*wid*.45);c.lineTo(rx-ux*Lt-nx*wid*.12,ry-uy*Lt-ny*wid*.12);c.lineTo(rx-ux*Lt+nx*wid*.12,ry-uy*Lt+ny*wid*.12);c.closePath();c.fill();
+  const g=c.createLinearGradient(rx,ry,rx-ux*Lt,ry-uy*Lt),ka=(mine?.72:.5)*k,hw0=wid*(mine?.55:.45),hw1=wid*(mine?.2:.12);g.addColorStop(0,'rgba(255,255,255,'+Math.min(1,ka).toFixed(3)+')');g.addColorStop(.35,'rgba(235,245,255,'+(ka*.45).toFixed(3)+')');g.addColorStop(1,'rgba(255,255,255,0)');
+  c.globalAlpha=1;c.fillStyle=g;c.beginPath();c.moveTo(rx+nx*hw0,ry+ny*hw0);c.lineTo(rx-nx*hw0,ry-ny*hw0);c.lineTo(rx-ux*Lt-nx*hw1,ry-uy*Lt-ny*hw1);c.lineTo(rx-ux*Lt+nx*hw1,ry-uy*Lt+ny*hw1);c.closePath();c.fill();
+  // FIKS3-FX: to virvelstriper fra hjørnene bak (luft som rives løs) – bare spillerens bil
+  if(mine&&k>.3){c.strokeStyle='#ffffff';c.lineWidth=Math.max(.12,1.2/W.cam.z);c.globalAlpha=.45*k;for(const sd of[-1,1]){const wx=rx+nx*sd*wid*.5,wy=ry+ny*sd*wid*.5;c.beginPath();c.moveTo(wx,wy);c.lineTo(wx-ux*Lt*.8+nx*sd*wid*.35,wy-uy*Lt*.8+ny*sd*wid*.35);c.stroke()}}
   // dekkstriper: to mørke streker fra bakhjulene (gummi og asfaltstøv som suser forbi)
   c.strokeStyle='rgba(20,20,22,1)';c.lineWidth=.22;c.globalAlpha=.32*k;for(const sd of[-1,1]){const wx=v.x-co*len*.3-si*sd*wid*.4,wy=v.y-si*len*.3+co*sd*wid*.4;c.beginPath();c.moveTo(wx,wy);c.lineTo(wx-ux*Lt*.7,wy-uy*Lt*.7);c.stroke()}}
  c.restore();c.globalAlpha=1}
@@ -454,14 +466,84 @@ function drawNitroEdges(c,dt){const k=SPV.nit*RS.speedFx.edge;if(k<.04)return;co
   if(e.e===0){x0=e.p*Wd;y0=inset;x1=x0-dir*Ls;y1=y0}else if(e.e===1){x0=e.p*Wd;y0=H-inset;x1=x0-dir*Ls;y1=y0}else if(e.e===2){x0=inset;y0=e.p*H;x1=x0;y1=y0-dir*Ls}else{x0=Wd-inset;y0=e.p*H;x1=x0;y1=y0-dir*Ls}
   c.globalAlpha=k*(.45+.35*Math.sin(SPV.t*31+e.p*20));c.strokeStyle=e.c?'#9fd8ff':'#ffffff';c.lineWidth=e.w;c.beginPath();c.moveTo(x0,y0);c.lineTo(x1,y1);c.stroke()}
  c.restore()}
+/* ---------- FIKS3-FX: FARTSRUS (alle kvalitetsnivåer) ----------
+   Få, store former i skjermrom: mørke kantbånd med mange streker langs de to skjermkantene som er parallelle med farten (forhåndstegnet i lerretsoppløsning, rullet mot farten
+   og tegnet 1:1 – ingen skalert blit) og 10–14 lange, myke streker med mørk kant som farer bakover, mest i kantbåndene.
+   Kostnad: 2–4 drawImage 1:1 + ~12 små sprites ≈ 0,1–0,3 ms. Bryter: W.render.speedFx.rush. */
+const RU=[];let RUS=null;
+function mkRushSpr(){const w=256,h=16,cv=mk(w,h),x=cv.getContext('2d');
+ // lyst hode til venstre (x0 = bakerste ende, den som farer først bakover) → lang hale mot høyre (fartsretningen); vertikalt: mørk kant – hvit kjerne – mørk kant
+ const id=x.createImageData(w,h),d=id.data;for(let j=0;j<h;j++){const v=Math.abs((j+.5)/h*2-1);for(let i=0;i<w;i++){const u=1-i/(w-1),lon=Math.pow(u,1.6)*(1-sstep(.9,1,u)),o=(j*w+i)*4;
+  const core=1-sstep(.18,.42,v),edge=sstep(.3,.5,v)*(1-sstep(.62,1,v));const a=lon*Math.max(core,edge*.3);const wh=core>edge*.3?1:0;d[o]=d[o+1]=d[o+2]=wh?255:8;d[o+3]=Math.round(cl(a,0,1)*255)}}
+ x.putImageData(id,0,0);return cv}
+// kantbånd: mørk gradient + mange forhåndstegnede streker i én tekstur per kant (lerretsoppløsning), rullet mot farten og tegnet 1:1 med heltallsforskyvning
+const RT={key:'',b:0,o:0};
+function mkRushTex(w,h,horiz,flip){const cv=mk(w,h),x=cv.getContext('2d'),L=horiz?w:h,T=horiz?h:w;
+ const g=horiz?x.createLinearGradient(0,flip?h:0,0,flip?0:h):x.createLinearGradient(flip?w:0,0,flip?0:w,0);g.addColorStop(0,'rgba(4,6,12,.8)');g.addColorStop(.4,'rgba(4,6,12,.38)');g.addColorStop(1,'rgba(4,6,12,0)');x.fillStyle=g;x.fillRect(0,0,w,h);
+ const sc=E.dpr||1,n=Math.round(L/(26*sc));x.lineCap='round';
+ for(let i=0;i<n;i++){const d=Math.pow(R(),1.5)*T*.92,dd=flip?T-d:d,len=(90+R()*330)*sc,p0=R()*L,lw=(1.5+R()*4.5)*sc*(1-.5*d/T),al=(.35+.6*R())*(1-.6*d/T);
+  for(const off of[0,-L]){const a0=p0+off,a1=a0+len;if(a1<0||a0>L)continue;const gg=horiz?x.createLinearGradient(a0,0,a1,0):x.createLinearGradient(0,a0,0,a1);gg.addColorStop(0,'rgba(255,255,255,'+al.toFixed(3)+')');gg.addColorStop(1,'rgba(255,255,255,0)');
+   x.strokeStyle='rgba(0,0,0,'+(al*.5).toFixed(3)+')';x.lineWidth=lw+2*sc;x.beginPath();if(horiz){x.moveTo(a0,dd);x.lineTo(a1,dd)}else{x.moveTo(dd,a0);x.lineTo(dd,a1)}x.stroke();
+   x.strokeStyle=gg;x.lineWidth=lw;x.beginPath();if(horiz){x.moveTo(a0,dd);x.lineTo(a1,dd)}else{x.moveTo(dd,a0);x.lineTo(dd,a1)}x.stroke()}}
+ return cv}
+function rushBands(c,k,dt){const cw=E.cv.width,ch=E.cv.height,key=cw+'x'+ch;
+ // båndbredden følger skjermmålet på tvers av farten: 13 % av høyden for vannrett fart, 16 % av bredden for loddrett
+ if(RT.key!==key){RT.key=key;const b=Math.round(ch*.13),bv=Math.round(cw*.16);RT.b=b;RT.bv=bv;RT.T=mkRushTex(cw,b,true,false);RT.Bo=mkRushTex(cw,b,true,true);RT.Lf=mkRushTex(bv,ch,false,false);RT.Ri=mkRushTex(bv,ch,false,true);RT.ox=0;RT.oy=0}
+ const B=RT.b,BV=RT.bv,ux=SPV.ux,uy=SPV.uy,th=k*ux*ux,lr=k*uy*uy,S=(SPV.sp*W.cam.z*2.4+650)*E.dpr*dt;
+ RT.ox=((RT.ox-ux*S)%cw+cw)%cw;RT.oy=((RT.oy-uy*S)%ch+ch)%ch;
+ c.save();c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='source-over';
+ // båndene legges i kanten av feltet som er fritt for HUD (W.camDirector.safe: innrykk i px) – ellers skjules de bak HUD-en øverst og knappene nederst i stående modus
+ const Sf=(W.camDirector&&W.camDirector.safe)||null,dp=E.dpr,iT=Sf?cl(Math.round((Sf.t||0)*dp),0,ch-2*B):0,iB=Sf?cl(Math.round((Sf.b||0)*dp),0,ch-2*B-iT):0,iL=Sf?cl(Math.round((Sf.l||0)*dp),0,cw-2*BV):0,iR=Sf?cl(Math.round((Sf.r||0)*dp),0,cw-2*BV-iL):0;
+ const blitH=(tex,y)=>{const o=Math.round(RT.ox)%cw;if(o>0)c.drawImage(tex,cw-o,0,o,B,0,y,o,B);c.drawImage(tex,0,0,cw-o,B,o,y,cw-o,B)};
+ const blitV=(tex,x)=>{const o=Math.round(RT.oy)%ch;if(o>0)c.drawImage(tex,0,ch-o,BV,o,x,0,BV,o);c.drawImage(tex,0,0,BV,ch-o,x,o,BV,ch-o)};
+ if(th>.03){c.globalAlpha=Math.min(1,th);blitH(RT.T,iT);blitH(RT.Bo,ch-iB-B)}
+ if(lr>.03){c.globalAlpha=Math.min(1,lr);blitV(RT.Lf,iL);blitV(RT.Ri,cw-iR-BV)}c.restore();return (B*ux*ux+BV*uy*uy)/E.dpr}
+function drawSpeedRush(c,dt){const kh=Math.max(0,SPV.kh-.12)*RS.speedFx.rush,P=W.player,v=P.veh;if(kh<.03||!v){RU.length=0;return}
+ const q=spdQ(),N=Math.round(q.ru*.6*cl(kh,.35,1)),ux=SPV.ux,uy=SPV.uy,nx=-uy,ny=ux,cs=carScr(v),Wd=E.W,H=E.H,D=Math.hypot(Wd,H)*.62,sp=SPV.sp,z=W.cam.z,nit=SPV.nit,dpr=E.dpr;
+ const bw=RS.speedFx.rushBand===0?0:rushBands(c,Math.min(1,kh*1.1+nit*.25),dt);if(!RUS)RUS=mkRushSpr();if(RS.speedFx.rushStreak===0)return;
+ // kantbåndenes avstand fra bilen på tvers av farten (streker plasseres mest der, ellers i det frie feltet utenfor korridoren rundt bilen)
+ const halfN=Math.abs(nx)*Wd/2+Math.abs(ny)*H/2,cOff=(cs.x-Wd/2)*nx+(cs.y-H/2)*ny;
+ while(RU.length<N)RU.push({a:0,o:0,s:1,l:0,w:0,dead:1});if(RU.length>N)RU.length=N;
+ const S=sp*z*2.4+650;
+ for(const r of RU){if(r.dead||r.a<-D-r.l){r.dead=0;r.a=D*(.5+R()*.6);const side=R()<.5?-1:1;
+   r.o=side*(55+R()*Math.max(10,halfN-bw-40));r.s=.8+R()*.5;r.l=(220+R()*320)*(.7+kh*.5);r.w=8+R()*8}
+  r.a-=S*r.s*dt;const x0=cs.x+ux*r.a+nx*r.o,y0=cs.y+uy*r.a+ny*r.o,x1=x0+ux*r.l,y1=y0+uy*r.l;
+  if((x0<-40&&x1<-40)||(x0>Wd+40&&x1>Wd+40)||(y0<-40&&y1<-40)||(y0>H+40&&y1>H+40))continue;
+  const a=Math.min(.85,kh*(.5+.3*nit));if(a<.03)continue;const w=r.w*(.8+kh*.4+nit*.5);
+  c.setTransform(ux*dpr,uy*dpr,-uy*dpr,ux*dpr,x0*dpr,y0*dpr);c.globalAlpha=a;c.drawImage(nit>.3?RUSb():RUS,0,-w/2,r.l,w)}
+ c.setTransform(dpr,0,0,dpr,0,0);c.globalAlpha=1}
+let RUSB=null;function RUSb(){if(!RUSB){RUSB=mk(256,16);const x=RUSB.getContext('2d');x.drawImage(RUS,0,0);x.globalCompositeOperation='multiply';x.fillStyle='#a8dcff';x.fillRect(0,0,256,16);x.globalCompositeOperation='destination-in';x.drawImage(RUS,0,0)}return RUSB}
+/* ---------- FIKS3-FX: GÅSEHUD ----------
+   • nitrostart: kort hvitt blink over hele skjermen (0,16 s) og en trykkbølge (to ringer) fra bilen
+   • lysstriper fra gatelys som glir over bilene om natta (additivt, etter lyskartet) */
+const GO={t:9,x:0,y:0};const seenG=new WeakSet();
+function gooseEvents(){const P=W.player;if(!W.events)return;for(const e of W.events){if(seenG.has(e))continue;seenG.add(e);if(e.type==='nitro_on'&&P&&e.veh&&e.veh===P.veh&&RS.speedFx.goose){GO.t=0}}}
+function drawNitroBurst(c,dt){if(GO.t>.6)return;GO.t+=dt;const P=W.player,v=P.veh;if(!v)return;const cs=carScr(v),t=GO.t;c.save();
+ if(t<.16){const k=1-t/.16;c.globalCompositeOperation='lighter';c.globalAlpha=.42*k*k;c.fillStyle='#eaf4ff';c.fillRect(0,0,E.W,E.H)}
+ c.globalCompositeOperation='lighter';c.lineCap='round';for(const [d0,R0,wd,col] of[[0,1,22,'#9fd2ff'],[.07,.75,9,'#ffffff']]){const u=(t-d0)/.5;if(u<=0||u>=1)continue;const r=40+Math.max(E.W,E.H)*R0*E.outCubic(u);
+  c.globalAlpha=.7*(1-u)*(1-u);c.strokeStyle=col;c.lineWidth=wd*(1-u)+1.5;c.beginPath();c.arc(cs.x,cs.y,r,0,TAU);c.stroke()}
+ c.restore()}
+let lampL=[];let bandSpr=null;
+function mkBand(){const w=32,h=8,cv=mk(w,h),x=cv.getContext('2d'),g=x.createLinearGradient(0,0,w,0);g.addColorStop(0,'rgba(255,255,255,0)');g.addColorStop(.5,'rgba(255,255,255,1)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,w,h);return cv}
+function drawCarSweeps(c){const dark=W.fx&&W.fx._dark?W.fx._dark():(SUN.night||0);if(dark<.3||!W.racers||!RS.speedFx.goose)return;const L=W.lights;lampL.length=0;
+ for(let i=0;i<L.length;i++){const l=L[i];if(l.cone||!(l.r>=5)||!ok(l.x))continue;if(!W.inView(l.x,l.y,l.r))continue;lampL.push(l)}if(!lampL.length)return;if(!bandSpr)bandSpr=mkBand();
+ const K=W.PERS,CX=W.cam.x,CY=W.cam.y,z=W.cam.z;c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);c.translate(E.W/2+E.sx,E.H/2+E.sy);c.rotate(E.sr);c.translate(-E.W/2,-E.H/2);c.translate(E.W/2,E.H/2);c.scale(z,z);c.translate(-CX,-CY);
+ c.globalCompositeOperation='lighter';const B=c.getTransform();let n=0;
+ for(const v of W.racers){if(!v||v._dead||!ok(v.x)||!W.inView(v.x,v.y,4))continue;if(++n>10)break;const a=v.a||0,co=Math.cos(a),si=Math.sin(a),len=v.len||4.4,wid=v.wid||1.9,hh=(v.h||1.45)*.85+(v.z||0);
+  const rx=v.x+(v.x-CX)*hh*K,ry=v.y+(v.y-CY)*hh*K;
+  for(const l of lampL){const dx=l.x-v.x,dy=l.y-v.y,rr=l.r*.75;if(dx*dx+dy*dy>rr*rr)continue;const u=dx*co+dy*si,s2=-dx*si+dy*co;if(Math.abs(u)>len*.5+1.2)continue;
+   const k=(1-Math.hypot(dx,dy)/rr)*Math.min(1,(l.a==null?1:l.a))*dark*(1-sstep(len*.5,len*.5+1.2,Math.abs(u)));if(k<.03)continue;
+   c.setTransform(B);c.translate(rx,ry);c.rotate(a);c.globalAlpha=Math.min(.85,k*1.25);c.drawImage(bandSpr,u-.9,-wid*.46+Math.max(-.2,Math.min(.2,s2*.03)),1.8,wid*.92)}}
+ c.restore()}
 RS._spv=SPV;// feilsøking/test
 RS.speedState=()=>({ms:+(RS.stats.spd||0).toFixed(2),k:+SPV.k.toFixed(2),kh:+SPV.kh.toFixed(2),nit:+SPV.nit.toFixed(2),vib:+SPV.vib.toFixed(2),ground:GP.length,wind:WL.length,heat:HEAT.length});
 function drawSpeedLines(c,dt){const t0=performance.now();drawSpeedLines0(c,dt);RS.stats.spd=(RS.stats.spd||0)*.9+(performance.now()-t0+(RS._spLow||0))*.1}
 function drawSpeedLines0(c,dt){if(RS._slT>0){RS._slT-=dt;if(RS._slT<=0)RS._sl=0}RS._slV=SPV.kh;if(!RS.speedFx.on)return;c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);
  // samme risting som verden (bakkestriper ligger fast i verden)
  c.translate(E.W/2+E.sx,E.H/2+E.sy);c.rotate(E.sr);c.translate(-E.W/2,-E.H/2);
- try{drawTailStreaks(c);drawGroundStreaks(c,dt);drawWindLines(c,dt)}finally{c.restore()}
- c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);try{drawNitroEdges(c,dt)}finally{c.restore()}}
+ const D=RS.stats.sp||(RS.stats.sp={tail:0,ground:0,wind:0,rush:0}),PN=()=>performance.now(),tt=(k,t)=>{if(RS.ltFlush)c.getImageData(0,0,1,1);const n=PN();D[k]+=(n-t-D[k])*.1;return n};
+ try{let t=PN();drawTailStreaks(c);t=tt('tail',t);drawGroundStreaks(c,dt);t=tt('ground',t);drawWindLines(c,dt);t=tt('wind',t);drawSpeedRush(c,dt);tt('rush',t)}finally{c.restore()}
+ c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);try{drawNitroEdges(c,dt);drawNitroBurst(c,dt)}finally{c.restore()}}
 const CF=[];const CFC=['#ff3d6e','#ffd23d','#3dd6ff','#7dff6a','#ff8a3d','#c77dff','#ffffff'];
 RS.confetti=function(n){n=cl(n==null?160:n|0,1,400);for(let i=0;i<n;i++){if(CF.length>500)CF.shift();CF.push({x:Math.random()*E.W,y:-20-Math.random()*E.H*.6,vx:(Math.random()-.5)*60,vy:60+Math.random()*120,r:Math.random()*TAU,vr:(Math.random()-.5)*12,s:4+Math.random()*5,c:CFC[(Math.random()*CFC.length)|0],ph:Math.random()*TAU,t:0})}};
 function drawConfetti(c,dt){if(!CF.length)return;c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);c.globalCompositeOperation='source-over';
@@ -481,13 +563,19 @@ function wrapBuildings(){const cur=W.drawBuildings;if(!cur||cur._grafikk)return;
 let lastRT=0;
 W.mods.push({name:'render-pre',order:11,
  init(){wrapBuildings();casters.clear();fcN=0;CF.length=0;RS._sl=0;RS._bb=0;RS._bbT=0;GP.length=0;WL.length=0;SPV.k=SPV.kh=SPV.nit=0;SPV.li=-1},
- update(dt){updSun();wrapBuildings();if(E.setDprMax){const d=RS.dprMax||Q().dpr||2;if(d!==E.dprMax)E.setDprMax(d)}W.carShadowsDrawn=RS.carShadows&&!RS.dbg.off;if(RS._bbT>0)RS._bbT-=dt;try{speedUpd(dt)}catch(e){console.error(e)}},
+ update(dt){updSun();wrapBuildings();if(E.setDprMax){let d=RS.dprMax||Q().dpr||2;
+   // FIKS3-FX (P2-F, valgfritt – AV som standard): W.render.nightDpr=true lar medium tegne i 1,25 i stedet for 1,5 om natta (som lav).
+   // Målt bare ~5–10 % billigere bilde (natt-kostnaden er mest per operasjon, ikke per piksel), så det er ikke verdt den mykere HUD-teksten. Hysterese i skumringen.
+   if(RS.nightDpr===true&&RS._q==='medium'&&!RS.dprMax){if(SUN.night>.7)RS._nd=true;else if(SUN.night<.5)RS._nd=false;if(RS._nd)d=Math.min(d,1.25)}
+   if(d!==E.dprMax)E.setDprMax(d)}W.carShadowsDrawn=RS.carShadows&&!RS.dbg.off;if(RS._bbT>0)RS._bbT-=dt;try{speedUpd(dt);gooseEvents()}catch(e){console.error(e)}},
  drawLow(c){if(RS.dbg.off)return;try{drawRamps(c);drawSmallShadows(c)}catch(e){console.error(e)}const t0=performance.now();try{drawRoadSmear(c);drawTrails(c);collectHeat();drawHeatFake(c)}catch(e){console.error(e)}RS._spLow=performance.now()-t0}});
 W.mods.push({name:'render',order:95,
  drawLight(c){const rdt=Math.min(.05,Math.max(0,E.rt-lastRT));lastRT=E.rt;autoQuality();if(RS.dbg.off)return;const t0=performance.now();
-  try{drawWindowsLit(c);drawFlares(c);
+  // FIKS3-FX: tid per del (RS.stats.dl, ms glattet; RS.ltFlush=true tvinger raster per del ved måling)
+  const D=RS.stats.dl||(RS.stats.dl={win:0,sweep:0,flare:0,post:0,spd:0}),fl=()=>{if(RS.ltFlush)c.getImageData(0,0,1,1)},PN=()=>performance.now(),tt=(k,t)=>{fl();const n=PN();D[k]+=(n-t-D[k])*.1;return n};
+  try{let t=PN();drawWindowsLit(c);t=tt('win',t);drawCarSweeps(c);t=tt('sweep',t);drawFlares(c);t=tt('flare',t);
    const q=Q();glActive=false;if(q.gl&&RS.post.grade>0){if(!glTried)glInit();glActive=!!GL}
-   post2D(c,rdt);if(glActive&&!postGL(c)){glActive=false}
-   drawSpeedLines(c,rdt);drawConfetti(c,rdt)}catch(e){console.error(e)}
+   post2D(c,rdt);if(glActive&&!postGL(c)){glActive=false}t=tt('post',t);
+   drawSpeedLines(c,rdt);drawConfetti(c,rdt);tt('spd',t)}catch(e){console.error(e)}
   RS.stats.post=RS.stats.post*.9+(performance.now()-t0)*.1}});
 })();

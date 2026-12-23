@@ -3,7 +3,7 @@
 Swarm-arbeid etter SPEC-RACE.md. Lederen (Claude) oppdaterer lista og følger opp agentene.
 Statusmerker: ✅ ferdig · 🔧 pågår · ⏳ venter · ❌ blokkert. Detaljer per agent: `notes/status-<agent>.md`, API-avtaler: `notes/race-api.md`.
 
-Sist oppdatert: 23.12.2026 09:50
+Sist oppdatert: 23.12.2026 12:00
 
 ## 0. Grunnlag (leder)
 - ✅ Hente tilbake Sving-koden fra den publiserte artefakten
@@ -59,6 +59,7 @@ Sist oppdatert: 23.12.2026 09:50
 - ✅ Fiksrunde 2 (fartsfølelse): FIKS2-BIL, FIKS2-LØP, FIKS2-FX (notes/fiks2-*-rapport.md)
 - ✅ YTELSE-2 (notes/ytelse2-rapport.md) + mindre utzoom: 54–59 fps dag; storby natt ~40 i headless gjenstår
 - ✅ QA-3 (notes/qa3-rapport.md): raskt i tall, men lite synlig/hørbar fart; P1 sprintvegg etter mål; Bolt vinner fortsatt; liten bil; motor for svak i miksen
-- 🔧 Fiksrunde 3: FIKS3-LØP, FIKS3-BIL, FIKS3-FX
+- ✅ Fiksrunde 3 (notes/fiks3-*-rapport.md): sprintvegg borte, Bolt vinner ikke alt, større bil, motorlyd foran, fartsrus på lav
+- ⏳ Åpent: ramper i kurve (Villa/Stål), B-bilene ikke raskere enn Spire for AI, nattfps 44–52 i headless, FX bruker ikke veh.pitch/roll/slipFx ennå, tidskjøringsrekorder må kalibreres
 - ⏳ Publisere spillbar versjon (artefakt og/eller GitHub Pages)
 - ⏳ Logg i CHANGES-CLAUDE.md

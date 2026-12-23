@@ -80,8 +80,9 @@ function gTick(g,want,dt,hold){if(!g)return;if(want){g.off=0;if(!g.on){for(const
    Miksegraf (én per AudioContext; også brukt av OfflineAudioContext i test)
    --------------------------------------------------------------------- */
 const VOLDEF={master:.9,motor:.9,effekter:1,miljo:.8,musikk:.45,ui:.8};
-// FIKS2-FX: miksebalanse oppå brukerens volum – musikken +2,5 dB (×1,33), motoren −1 dB (×0,89); med mindre ducking ≈ +6 dB i løp, så musikken bærer løpet
-const MIXK={musikk:1.33,motor:.89};
+// FIKS2-FX: miksebalanse oppå brukerens volum. FIKS3-FX: motoren skal ligge foran musikken (QA-3 P2-E): musikk ×1,0 (−2,5 dB mot før), motor ×1,0 (+1 dB);
+// i tillegg stiger motoren med farten i updPE (≈ +4 dB fra 80 til 200 km/t), så motoren ligger ~3–5 dB over musikken i fart
+const MIXK={musikk:1.0,motor:1.0};
 const BUSALIAS={master:'master',engine:'motor',motor:'motor',eng:'motor',sfx:'effekter',effekter:'effekter',fx:'effekter',amb:'miljo',miljo:'miljo','miljø':'miljo',ambience:'miljo',music:'musikk',musikk:'musikk',mus:'musikk',ui:'ui'};
 const VOL=Object.assign({},VOLDEF);
 function loadVol(){for(const k in VOLDEF){const v=LG('vol_'+k,VOLDEF[k]);VOL[k]=isN(v)?v:VOLDEF[k]}const m=LG('mul',null);if(m&&m.length===2){sfxMul=isN(m[0])?m[0]:1;musMul=isN(m[1])?m[1]:1}}
@@ -92,8 +93,9 @@ function mkS(ac,dest,offline){const S={ac,offline:!!offline,waves:{},shots:[],sr
  S.curve=mkCurve(.12);S.rect=mkRect();
  // master: ÉN kompressor (lim + begrensning) → myk klipper (før: glue + limiter)
  S.out=G(ac,1);S.mute=G(ac,1);S.out.connect(S.mute);S.mute.connect(dest||ac.destination);
- S.lim=ac.createDynamicsCompressor();S.lim.threshold.value=-14;S.lim.knee.value=8;S.lim.ratio.value=4;S.lim.attack.value=.004;S.lim.release.value=.2;
- S.pre=G(ac,VOL.master);S.make=G(ac,1.35);S.clip=ac.createWaveShaper();S.clip.curve=mkSoft();S.pre.connect(S.lim);S.lim.connect(S.make);S.make.connect(S.clip);S.clip.connect(S.out);
+ // FIKS3-FX: litt mildere (−14 dB/4:1 → −13 dB/3,5:1), så nitro og turtall slipper mer gjennom (målt: ut +0,1…0,9 dB ved nitro med −14/4)
+ S.lim=ac.createDynamicsCompressor();S.lim.threshold.value=-13;S.lim.knee.value=8;S.lim.ratio.value=3.5;S.lim.attack.value=.004;S.lim.release.value=.2;
+ S.pre=G(ac,VOL.master);S.make=G(ac,1.28);S.clip=ac.createWaveShaper();S.clip.curve=mkSoft();S.pre.connect(S.lim);S.lim.connect(S.make);S.make.connect(S.clip);S.clip.connect(S.out);
  S.an=null;
  // verden: busser → wIn → wGate (scene: løp/pause/meny) → wLP (sakte film, pause) → master
  S.wIn=G(ac,1);S.wGate=G(ac,1);S.wLP=BQ(ac,'lowpass',20000,.6);S.wIn.connect(S.wGate);S.wGate.connect(S.wLP);S.wLP.connect(S.pre);
@@ -170,6 +172,14 @@ function mkPE(S){const ac=S.ac,o={S,P:null};
  o.wh=osc(ac,'triangle',800);o.whg=G(ac,0);o.wh.connect(o.whg);o.whg.connect(o.out);
  // dieselknatter
  o.chp=BQ(ac,'bandpass',3200,1.4);o.cam=G(ac,0);o.cg=G(ac,0);o.nz.connect(o.chp);o.chp.connect(o.cam);o.pulSh.connect(o.cam.gain);o.cam.connect(o.cg);o.cg.connect(o.shift);
+ // FIKS3-FX: lastavhengig knurr – brun støy slippes i takt med tenningen, ETTER forvrengeren (forsvinner ikke i metningen)
+ o.grLp=BQ(ac,'lowpass',260,1.4);o.grAm=G(ac,0);o.grG=G(ac,0);o.bz.connect(o.grLp);o.grLp.connect(o.grAm);o.pulSh.connect(o.grAm.gain);o.grAm.connect(o.grG);o.grG.connect(o.shift);
+ // FIKS3-FX: eksosbrøl – sagtann på tenningsfrekvensen/2 gjennom egen metning og lavpass, parallelt med hovedkjeden (stiger med last og fart)
+ o.ex=osc(ac,'sawtooth',100);o.exSh=ac.createWaveShaper();o.exSh.curve=S.curve;o.exPre=G(ac,2.2);o.exLp=BQ(ac,'lowpass',700,1.1);o.exG=G(ac,0);o.ex.connect(o.exPre);o.exPre.connect(o.exSh);o.exSh.connect(o.exLp);o.exLp.connect(o.exG);o.exG.connect(o.shift);
+ // FIKS3-FX: nitro-brøl – ren sub (sinus + firkant ½ oktav under tenningen) og dyp, pulserende brun støy UTENFOR forvrengeren, så bassen faktisk stiger ≥ 8 dB
+ o.nsub=osc(ac,'sine',45);o.nsq=osc(ac,'square',45);o.nsqLp=BQ(ac,'lowpass',170,.9);o.nsG=G(ac,0);o.nsub.connect(o.nsG);o.nsq.connect(o.nsqLp);o.nsqLp.connect(o.nsG);
+ o.nrLp=BQ(ac,'lowpass',140,.9);o.nrAm=G(ac,0);o.nrG=G(ac,0);o.bz.connect(o.nrLp);o.nrLp.connect(o.nrAm);o.pulSh.connect(o.nrAm.gain);o.nrAm.connect(o.nrG);
+ o.nOut=G(ac,1);o.nsG.connect(o.nOut);o.nrG.connect(o.nOut);o.nOut.connect(o.out);
  o.send=G(ac,.08);o.out.connect(o.send);o.send.connect(S.rvW);
  o.st={ld:0,boost:0,nit:0,gear:null,thrHiT:0,liftT:9,popT:0,prevThr:0,type:null,RPM:0,twoT:0};o.tgt=0;
  o.g=mkGate([[o.out,S.bus.eng],[o.out,o.send]]);
@@ -187,31 +197,46 @@ function updPE(S,o,v,dt){if(o.st.type!==v.type)applyP(S,o,v.type);const ac=S.ac,
  const RPM=P.idle+(P.red-P.idle)*cl((rpm-.1)/.9,0,1.12);st.RPM=RPM;const f0=RPM/P.div,ff=f0*P.fire;
  T(o.on.frequency,f0,.012);T(o.off.frequency,f0,.012);T(o.pul.frequency,ff,.012);T(o.sub.frequency,ff*.5,.012);
  T(o.gOn.gain,.2+.8*ld);T(o.gOff.gain,.95-.6*ld);
- const drv=P.dr0+P.dr1*ld*(.45+.55*rpm)+nit*2.4+b*.6;T(o.pre.gain,drv);T(o.post.gain,.7/(.6+.18*drv));
- T(o.lp.frequency,Math.min(15000,(P.lp0+(P.lp1-P.lp0)*(.2+.45*ld+.35*rpm))*(1+nit*.5+b*.25)),.04);
+ // FIKS3-FX: sk = fart (0 ved ~45 km/t, 1 ved ~205 km/t) gir mer drive, lysere klang og høyere nivå; nitro metter mer, men etterforsterkningen
+ // regnes uten nitro-andelen (før: .7/(.6+.18·drv) åt opp ~2,4 dB av nitroløftet – en av grunnene til at nitro i løp bare ga +2…+5,6 dB bass)
+ const sk=cl((spd-12.5)/44.5,0,1);st.sk=sk;
+ const drv0=P.dr0+P.dr1*ld*(.45+.55*rpm)+b*.6+.7*sk*ld,drv=drv0+nit*2.4;T(o.pre.gain,drv);T(o.post.gain,.7/(.6+.18*drv0));
+ T(o.lp.frequency,Math.min(15000,(P.lp0+(P.lp1-P.lp0)*(.2+.45*ld+.35*rpm))*(1+nit*.5+b*.25+.45*sk)),.04);
  T(o.nbp.frequency,cl(ff*2.6,180,6000));T(o.nlv.gain,P.exN*(.12+.88*ld)*(.35+.65*rpm)*(1+nit));
  T(o.jd.gain,P.jit*(1-.75*cl(rpm,0,1))*(.6+.4*(1-ld)),.1);
  // begrenser – og «launch control» (to-trinns) når spilleren gasser under nedtellingen: stotter og smell i eksosen
  const two=!!v.hold&&thr>.7&&rpm>.78,lim=rpm>.975&&thr>.5&&!v.air,dd=two?.62:lim?.5:0;T(o.lfo.frequency,two?10.5+R()*2:P.lim,.02);T(o.gd.gain,dd,.008);T(o.gate.gain,1-dd,.008);
  if(two){st.twoT+=dt;st.popT-=dt;if(st.popT<=0){st.popT=.045+R()*.11;pop(S,o,R()<.22?1:.45+R()*.45,0)}}else st.twoT=0;
- T(o.ibp.frequency,900+2600*rpm);T(o.ig.gain,P.intake*thr*(.15+.85*rpm)*.6);
+ T(o.ibp.frequency,900+2600*rpm);T(o.ig.gain,P.intake*thr*(.15+.85*rpm)*(1.05+.5*sk)); // FIKS3-FX: innsug ~ +5 dB
+ // FIKS3-FX: knurr og eksosbrøl etter last, turtall og fart
+ T(o.grLp.frequency,cl(ff*1.4,90,700),.03);T(o.grG.gain,P.exN*1.1*ld*(.35+.65*cl(rpm,0,1))*(.7+.6*sk),.05);
+ T(o.ex.frequency,ff*.5,.012);T(o.exLp.frequency,Math.min(2400,ff*1.6+200*ld),.04);T(o.exG.gain,.16*(P.exN+.25)*(.15+.85*ld)*(.4+.6*cl(rpm,0,1))*(.6+.6*sk+.5*nit),.05);
  T(o.tw.frequency,1600+7200*b,.05);T(o.twg.gain,P.turbo*b*b*(.25+.75*thr)*.05,.05);T(o.thp.frequency,2500+4000*b,.05);T(o.tng.gain,P.turbo*b*(.3+.7*thr)*.09,.05);
- T(o.nhg.gain,nit*.1,.05);T(o.subG.gain,nit*.95,.03);T(o.sub.frequency,34+22*cl(rpm,0,1),.05);T(o.subLp.frequency,220+160*nit,.05);T(o.r1.gain,6+6*nit,.05); // FIKS2-FX: nitro gir mer bass og brøl
+ T(o.nhg.gain,nit*.13,.05);T(o.subG.gain,nit*.45,.03);T(o.sub.frequency,34+22*cl(rpm,0,1),.05);T(o.subLp.frequency,220+160*nit,.05);T(o.r1.gain,6+6*nit,.05); // FIKS2-FX: nitro gir mer bass og brøl
+ // FIKS3-FX: nitro-brølet (rent, etter forvrengeren): sub ½·tenning (oktavert ned under 70 Hz-grensa) + pulserende dyp støy
+ {let fs=ff*.5;while(fs>75)fs*=.5;T(o.nsub.frequency,fs,.02);T(o.nsq.frequency,fs,.02);T(o.nsG.gain,nit*.24,.04);T(o.nrG.gain,nit*.22*(.5+.5*ld),.04)}
  T(o.wh.frequency,RPM/60*(P.wT||8),.02);T(o.whg.gain,P.whine*.035*(.3+.7*ld)*cl(spd/10,0,1),.05);
  T(o.cg.gain,P.clatter*(.25+.5*(1-cl(rpm,0,1)))*.5,.05);T(o.chp.frequency,2600+1200*rpm);
- const vol=.42*P.vol*(.5+.3*ld+.2*cl(rpm,0,1))*(1+nit*.45)*(1+(v.hold?.18*thr:0))*(v.vol==null?1:v.vol);T(o.out.gain,vol,.04);o.tgt=vol;
+ // FIKS3-FX: nivået stiger med fart (×0,6 ved ≤45 km/t → ×1,26 ved 205 km/t; 80→200 km/t ≈ +4,5 dB) og nitro gir +4 dB (×1,6)
+ const vol=.42*P.vol*(.45+.33*ld+.22*cl(rpm,0,1))*(.6+.66*sk)*(1+nit*.6)*(1+(v.hold?.18*thr:0))*(v.vol==null?1:v.vol);T(o.out.gain,vol,.04);o.tgt=vol;
  // giring: kort kutt + smell
- const g=v.gear|0;if(st.gear!=null&&g!==st.gear){if(g>st.gear&&st.gear>0)shiftCut(S,o,t);else if(g<st.gear&&g>0&&thr<.4&&rpm>.35&&P.crackle)popBurst(S,o,2+(R()*2|0),.5)}st.gear=g;
+ const g=v.gear|0;if(st.gear!=null&&g!==st.gear){if(g>st.gear&&st.gear>0){shiftCut(S,o,t);if(thr>.4)bvaap(S,o,ff,1,.55+.45*ld)}else if(g<st.gear&&g>0){bvaap(S,o,ff,-1,.6);if(thr<.4&&rpm>.35&&P.crackle)popBurst(S,o,2+(R()*3|0),.5)}}st.gear=g;
  // gass-slipp: blow-off og smell i eksosen
  if(thr>.6){st.thrHiT+=dt;st.liftT=0}else st.liftT+=dt;
- if(st.prevThr>.55&&thr<.2&&st.thrHiT>.25){if(P.turbo&&b>.3)blowOff(S,o,b,false);if(rpm>.5&&P.crackle)popBurst(S,o,Math.round((2+R()*4)*P.crackle*rpm),.9);st.thrHiT=0}
- if(thr<.08&&rpm>.45&&st.liftT<2.2&&P.crackle){st.popT-=dt;if(st.popT<=0){st.popT=(.07+R()*.28)/(P.crackle*rpm);if(R()<.5)pop(S,o,R()<.12?1:.35+R()*.4,0)}}
+ // FIKS3-FX: tydeligere smell og knitring ved gass-slipp: flere smell, først et stort «bang», og etterknitring i ~2,5 s også i høyt gir (rpm > 0,35)
+ if(st.prevThr>.55&&thr<.2&&st.thrHiT>.25){if(P.turbo&&b>.3)blowOff(S,o,b,false);if(rpm>.4&&P.crackle){pop(S,o,1,.02);popBurst(S,o,Math.round((3+R()*5)*P.crackle*Math.max(.6,rpm)),1.1)}st.liftT=0;st.thrHiT=0}
+ if(thr<.12&&rpm>.35&&st.liftT<2.6&&P.crackle){st.popT-=dt;if(st.popT<=0){st.popT=(.05+R()*.22)/(P.crackle*Math.max(.5,rpm));if(R()<.62)pop(S,o,R()<.14?1:.35+R()*.45,0)}}
  st.prevThr=thr}
 function shiftCut(S,o,t){const g=o.shift.gain;try{g.cancelScheduledValues(t)}catch(e){}g.setValueAtTime(1,t);g.linearRampToValueAtTime(.15,t+.014);g.setValueAtTime(.15,t+.065);g.linearRampToValueAtTime(1,t+.12);
  if(o.P.turbo&&o.st.boost>.3)blowOff(S,o,o.st.boost*.6,true);if(o.P.crackle&&R()<.65)pop(S,o,.55,.03)}
-function pop(S,o,k,dt){const ac=S.ac;if(!budget(S,.5,.5))return;const t=ac.currentTime+.005+(dt||0),D=G(ac,(o&&o.P?o.P.vol:1)*.45),rs=G(ac,.2+k*.35);D.connect(S.bus.eng);D.connect(rs);rs.connect(S.rvW);
+function pop(S,o,k,dt){const ac=S.ac;if(!budget(S,.5,.5))return;const t=ac.currentTime+.005+(dt||0),D=G(ac,(o&&o.P?o.P.vol:1)*.62),rs=G(ac,.2+k*.35);D.connect(S.bus.eng);D.connect(rs);rs.connect(S.rvW);
  N(S,D,{t,ft:'bandpass',f:450+R()*900,q:.8,d:.03+.05*k,v:.55+.5*k});O(S,D,{t,f:105+R()*50,f2:38,d:.06+.1*k,v:.45+.6*k});N(S,D,{t,ft:'highpass',f:2600,d:.012,v:.3*k});
  if(k>.8)N(S,D,{t,ft:'lowpass',f:900,f2:120,d:.28,v:.9,brown:true});cleanup(S,[D,rs],.6+(dt||0))}
+/* FIKS3-FX: «bvaap» ved girskift – kort, rå sagtann på tenningsfrekvensen som faller (opp) eller stiger (ned, mellomgass), med filtersveip og dunk */
+function bvaap(S,o,ff,dir,k){const ac=S.ac;if(!budget(S,.5,.3))return;const t=ac.currentTime+.004,D=G(ac,(o&&o.P?o.P.vol:1)*.5*k);D.connect(S.bus.eng);
+ const f0=Math.max(40,ff*(dir>0?1.02:.78)),f1=Math.max(30,ff*(dir>0?.7:1.12));
+ O(S,D,{t,type:'sawtooth',f:f0,f2:f1,sd:.11,d:.14,v:.55,at:.006,lp:2600,lp2:480,q:2.2});O(S,D,{t,type:'square',f:f0*.5,f2:f1*.5,sd:.11,d:.12,v:.22,lp:500});
+ N(S,D,{t,ft:'lowpass',f:420,d:.1,v:.4,brown:true});cleanup(S,[D],.4)}
 function popAt(S,x,y,k,dt){const ch=shot(S,x,y,.5,.6,.25);if(!ch)return;const D=ch.n,t=ch.t+(dt||0);N(S,D,{t,ft:'bandpass',f:500+R()*800,q:.8,d:.03+.05*k,v:.6+.4*k});O(S,D,{t,f:100+R()*40,f2:38,d:.06+.1*k,v:.5+.5*k})}
 function popBurst(S,o,n,spread){for(let i=0;i<n;i++)pop(S,o,R()<.15?1:.3+R()*.5,R()*spread)}
 function blowOff(S,o,b,short){const ac=S.ac;if(!budget(S,.5,.8))return;const P=o.P,t=ac.currentTime+.01,D=G(ac,.36*b*(P.turbo||1));D.connect(S.bus.eng);const d=short?.16:.45+.2*b;
@@ -684,7 +709,7 @@ function frame(dt){if(!live())return;const ac=S.ac;if(ac.state!=='running')retur
   const ws=isN(pv.wheelspin)?pv.wheelspin:(d.gear>0&&d.thr>.6&&spd<14?cl((d.slip-.25)*2,0,1):0);
   WD.on=true;gTick(WD.gt,true,0);updWorld(S,WD,{slip:d.slip,drift:isN(pv.driftAng)?pv.driftAng:(pv.drift||0),speed:spd,thr:d.thr,surf,air,wheelspin:ws},dt)}
  else{if(PE.tgt>0){PE.out.gain.setTargetAtTime(0,t,.15);PE.tgt=0}if(WD.on){updWorld(S,WD,{slip:0,speed:0,thr:0},dt);WD.on=false}}
- S.musDuck.gain.setTargetAtTime(crashDuck*(1-.1*engLoud),t,S.duckT>0?.03:.25);S.engDuck.gain.setTargetAtTime(S.duckT>.2?.8:1,t,.05);
+ S.musDuck.gain.setTargetAtTime(crashDuck*(1-.1*engLoud)*(1-.4*(PE.st.nit||0)),t,S.duckT>0?.03:.25); // FIKS3-FX: nitro trykker musikken −4,4 dB, så brølet ikke bare presses ned av masterkompressorenS.engDuck.gain.setTargetAtTime(S.duckT>.2?.8:1,t,.05);
  // AI-motorer: de nærmeste racerbilene (antall etter kvalitet). I racingbygget bare W.racers.
  const cand=[];const L=!engOn?[]:W.raceUI?(inRaceWorld()?(W.racers||[]):[]):(W.vehicles||[]),cam=W.cam||{x:0,y:0};
  for(let i=0;i<L.length;i++){const v=L[i];if(!v||v===pv||v.wrecked||v._dead||!isN(v.x))continue;const h=H.get(v);const act=(h&&W.t-h.t<.6)||v.car||v.racer||(v.driver&&v.driver!=='player');if(!act)continue;if(v.engine!=null&&v.engine<=0&&!v.car)continue;
@@ -769,6 +794,8 @@ const api={
    if(sc==='race'){for(let i=0;i<avs.length;i++){const v={x:W.cam.x+Math.cos(t*.6+i)*(10+i*8),y:W.cam.y+Math.sin(t*.6+i)*(10+i*8),vx:0,vy:0};updAV(T,avs[i],v,{type:['v8','i4turbo','boxer','v12','rotary','diesel','v8'][i%7],rpm:.5+.4*Math.sin(t*1.3+i),thr:.8,nitro:false})}}
    if(sc==='race'||sc==='music'||sc==='pause'){if(!m.theme){musPlay(T,m,o.theme||'løp')}m.target=o.I==null?.9:o.I;musTick(T,m,step);if(o.gates!==false)musGates(T,m,step)}
    if(sc==='pause'){if(!T._p&&t>=(o.at||1.5)){T._p=1;T.prevScene='race';T.scene='pause';applySceneNow('pause',false,T)}if(T._p===1&&t>=(o.resume||3)){T._p=2;T.prevScene='pause';T.scene='race';applySceneNow('race',false,T)}gTick(T.gWorld,SCN[T.scene].w>0,step,.5)}
+   // FIKS3-FX: 'cruise' = jevn fart/turtall (som i løp på langstrekning), nitro mellom o.n0 og o.n1 s; o.raw: kompressoren av (måler motoren alene)
+   if(sc==='cruise'){if(o.raw&&!T._raw){T._raw=1;T.lim.threshold.value=0;T.lim.ratio.value=1;T.make.gain.value=1}const nit=!!o.nitro&&t>=(o.n0==null?1:o.n0)&&t<(o.n1==null?2:o.n1);updPE(T,pe,{type,rpm:o.rpm==null?.86:o.rpm,thr:o.thr==null?1:o.thr,gear:o.gear||5,nitro:nit,speed:o.speed==null?50:o.speed},step)}
    if(sc==='launch'){const c=t%2.5,thr=c<1.6?1:0,rpm=c<1.6?Math.min(.9,.13+.87*Math.min(1,c*3)):Math.max(.13,.9-(c-1.6)*2);updPE(T,pe,{type,rpm,thr,gear:1,speed:0,hold:c<2.3},step)}
    if(o.gates!==false)gates(step);
    if(sc==='finish'&&t===0)finishS(T,o.pos||1);if(sc==='fanfare'&&t===0)fanfareS(T);if(sc==='perfect'&&t===0)perfectS(T);

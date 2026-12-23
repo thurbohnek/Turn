@@ -135,6 +135,9 @@ function physZ(v,lv){const ra=v.air?null:rampAt(v);
 function steerLim(S,sp){return Math.min(S.steer,S.mu*GR*S.wb/Math.max(1,sp*sp)*(S.race?1.15:1.1)+(S.race?.24:.15))}
 function gearTop(S,g){return S.vmax*Math.pow(g/S.gears,S.gexp||.78)*1.04}
 VK.gearTop=gearTop;
+// FIKS3: største styreutslag bilen faktisk får (samme regel som i physVeh) – AI-en regner styringen mot denne, ellers fikk den bare ~45 % av utslaget den ba om i fart og bar ut i svingene
+function steerMax(v,S,sp){let sm=v.ai||v.rawSteer?S.steer:steerLim(S,sp);if(!v.ai&&abs(v.drift)>.08)sm=Math.max(sm,Math.min(S.steer,abs(v.drift)+.14));return sm}
+VK.steerMax=steerMax;
 function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip=0;return}const S=v.spec,ct=v.ctrl||NOC;
  let thr=ct.throttle||0,brk=ct.brake||0,hand=!!ct.hand;
  if(!v.driver||v.wrecked){thr=0;brk=0;hand=true}
@@ -170,11 +173,11 @@ function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip
   if(v.wheelspin>.05||air)rpm01+=(1-rpm01)*Math.max(v.wheelspin*.85,air?driveIn*.7:0);
   if(g===1)rpm01=Math.max(rpm01,.14+.5*driveIn*(1-rpm01));
   const vcap=S.vmax*(nit?(S.nitroV||1.16):1.02)*(1+.08*clamp(v.draft||0,0,1));
-  if(vx<vcap){const Fp=pw/Math.max(avx,S.vlo)*(.82+.3*Math.sin(Math.PI*clamp(rpm01,0,1))),Fcap=m*GR*(S.tq||3)*gearTop(S,1)/top*(S.race?pw/S.P:1);Fd=driveIn*Math.min(Fp,Fcap)
+  if(vx<vcap){const Fp=pw/Math.max(avx,S.vlo)*(.82+.3*Math.sin(Math.PI*clamp(rpm01,0,1))),Fcap=m*GR*(S.tq||3)*gearTop(S,1)/top*(S.race?pw/S.P:1);Fd=driveIn*Math.min(Fp,Fcap,S.lg?m*GR*S.lg*(pw/S.P):1e9) // FIKS3: S.lg = trekkraft-tak i g (Bolt: firehjulstrekken vant ellers hver start)
    // FIKS2: momenttaket skaleres med det samme som effekten (nitro, turbotrykk, gummistrikk, skade) – før ga nitro nesten ingenting fordi momenttaket alltid bandt
    // slipstrøm og nitro gir et direkte, tydelig dytt (arkade) i tillegg – dekkgrepet begrenser ikke det
    if(S.race&&!air&&vx>0){let Fx=0;if(v.draft>.05&&driveIn>.3&&avx>12)Fx+=m*(W.draftPush!=null?W.draftPush:1.8)*v.draft*driveIn;
-    if(nit&&driveIn>.3)Fx+=m*(W.nitroPush!=null?W.nitroPush:2.6)*driveIn*clamp(avx/8,0,1);
+    if(nit&&driveIn>.3)Fx+=m*((W.nitroPush!=null?W.nitroPush:2.6)+(W.nitroKick!=null?W.nitroKick:4.5)*(v.boostKick||0))*driveIn*clamp(avx/8,0,1); // FIKS3: nitrostart = kort ekstra spark (v.boostKick 1→0 på ~0,6 s)
     if(Fx>0){tmpF.x=c*Fx;tmpF.y=s*Fx;B.applyForceToCenter(tmpF,false)}}}
   else if(S.race)rpm01=Math.min(rpm01,1)+Math.sin(W.t*70)*.02;
   if(v.shiftT>0){v.shiftT-=DT;Fd*=.2}}
@@ -186,7 +189,7 @@ function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip
  // gass-slipp fra høyt turtall: smell i eksosen
  if(S.race&&alive){if((v._pthr||0)>.6&&thr<.15&&v.rpm>.5&&Math.random()<.7)W.event('backfire',v.x,v.y,20,{veh:v});v._pthr=thr}
  // styring
- let sMax=v.ai||v.rawSteer?S.steer:steerLim(S,sp);if(!v.ai&&abs(v.drift)>.08)sMax=Math.max(sMax,Math.min(S.steer,abs(v.drift)+.14));
+ const sMax=steerMax(v,S,sp);
  const tgt=clamp(ct.steer||0,-1,1)*sMax+v.steerBias*(v.driver?1:0);
  const rate=(v.ai?2.4:S.race?4.2:3.6)*(abs(tgt)<abs(v.delta)?1.5:1);v.delta+=clamp(tgt-v.delta,-rate*DT,rate*DT);
  // aerodynamikk (slipstrøm senker luftmotstanden)
@@ -196,7 +199,8 @@ function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip
  const mS=m/4,tr2=S.track/2,rain=W.weather?Math.max(W.weather.rain||0,(W.weather.wet||0)*.7):0,muBase=S.mu*v.surfMu*(1-.22*rain)*(v.gripMul||1);
  const dTot=abs(Fd)>0?Fd:0,dF=dTot*S.drive[0]/2,dR=dTot*S.drive[1]/2;
  const brakeMax=brakeIn*m*GR*S.mu*S.brake*1.1;
- const longT=m*v.ax*S.h/S.wb/2,latT=m*v.ay*S.h/S.track/2,dfz=(S.df||0)*sp*sp/4;
+ // FIKS3: under gass flyttes bare 60 % av vekta bakover (W.accelWT) – forhjulstrekkeren taper ikke starten og bakhjulsbilene får ikke gratis grep; nedbremsing har full vektoverføring
+ const longT=m*v.ax*S.h/S.wb/2*(S.race&&v.ax>0?(W.accelWT!=null?W.accelWT:.6):1),latT=m*v.ay*S.h/S.track/2,dfz=(S.df||0)*sp*sp/4;
  const isPl=v.driver==='player',As=W.assist||{},tcs=S.tcs||(isPl&&As.antispinn===true)||(v.driver==='ai'&&S.race&&v.aiTcs!==false);
  const Cr=1.3+(S.driftC||0),Bk=S.Bk||14;
  // drift-modus (P1-4): spilleren i drift-løp får redusert bakgrep i sladd, vinkelhold og fartshold i stedet for stabilitetshjelp
@@ -206,6 +210,11 @@ function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip
   const want=sp>7.5&&(hand||(!inD&&abs(st)>.5&&sp>10)||(inD&&dTgt>.16)||(ab>.16&&dU>-.2));
   v.driftK=(v.driftK||0)+((want?1:0)-(v.driftK||0))*(want?.14:.05);rgK=1-(DTn.grip!=null?DTn.grip:.4)*v.driftK-(hand?.12:0);v.driftOn=v.driftK>.35&&ab>.1}
  else{v.driftK=0;v.driftOn=false}
+ // FIKS3: lett hekkskrens på gassen ut av svingene (spilleren, ikke drift-modus): bakgrepet slipper litt med mye gass og sidekraft – stabilitetshjelpen fanger den. W.exitSlide (0,1) = styrke, 0 = av
+ let exK=0;if(isPl&&S.race&&!dm&&!hand&&v.gear>0&&sp>9&&sp<S.vmax*.85){const lu=clamp(abs(v.ay)/(S.mu*GR),0,1);exK=(W.exitSlide!=null?W.exitSlide:.05)*(.2+.8*S.drive[1])*clamp((thr-.75)/.25,0,1)*clamp((lu-.4)/.4,0,1)*clamp(1-abs(v.drift)/.2,0,1);rgK*=1-exK}
+ v.exitK=exK;
+ // FIKS3: med stabilitetshjelp (ikke drift-modus) får spilleren et mildere bakdekk-fall etter grensen (Sabel/Hammer snurret ellers rundt for en middels sjåfør)
+ const CrU=isPl&&S.race&&!dm&&As.stabilitet!==false?Math.min(Cr,1.3+(W.stabCrCap!=null?W.stabCrCap:.24)):Cr;
  const px=B.getPosition().x,py=B.getPosition().y;let slipMax=0,spin=0;
  for(let i=0;i<4;i++){const front=i<2,lx=front?S.wbF:-S.wbR,side=(i&1)?1:-1,ly=side*tr2;
   const d=front?v.delta:0,cd=cos(d),sd=sin(d);
@@ -219,19 +228,26 @@ function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip
    else{Fx=clamp(-u*mS/DT*.5,-Fmax,Fmax);Fy=clamp(-q*mS/DT*.5,-Fmax,Fmax)}}
   else{let Fl=front?dF:dR;
    const ua=Math.max(abs(u),1.2),al=Math.atan2(q,ua);
-   let Fy0=-sgn(al)*Fmax*Math.sin((front?1.3:Cr)*Math.atan(Bk*abs(al)));
+   let Fy0=-sgn(al)*Fmax*Math.sin((front?1.3:CrU)*Math.atan(Bk*abs(al)));
    const kill=abs(q)*mS/DT*.55;if(abs(Fy0)>kill)Fy0=sgn(Fy0)*kill;
    // antispinn (FIKS2): holder igjen drivkraften så dekket beholder sidegrepet det trenger (friksjonssirkelen) – med mer moment spant bakhjulsbilene ellers ut av svingene
-   if(tcs){const cap=Math.max(Fmax*.3,Math.sqrt(Math.max(0,Fmax*Fmax-Fy0*Fy0*.92))*.94);if(abs(Fl)>cap)Fl=sgn(Fl)*cap}
+   const FmL=front&&Fl>0&&S.fwdT?Fmax*S.fwdT:Fmax; // FIKS3: forhjulstrekk får mer trekkgrep (S.fwdT) – ellers tapte hot hatchen 1–2 s på starten
+   if(tcs){const cap=Math.max(FmL*.3,Math.sqrt(Math.max(0,FmL*FmL-Fy0*Fy0*.92))*.94);if(abs(Fl)>cap)Fl=sgn(Fl)*cap}
    if(brakeMax>0){let fb=brakeMax*(front?.62:.38)/2;fb=Math.min(fb,Fmax*.97);Fl+=-sgn(u)*Math.min(fb,abs(u)*mS/DT)}
    const rr=S.rr*Fz*v.surfRR*(flat?5:1);Fl+=-sgn(u)*Math.min(rr,abs(u)*mS/DT);
-   if(abs(Fl)>Fmax){const ex=clamp(abs(Fl)/Fmax-1,0,1.5)/1.5;Fl=sgn(Fl)*Fmax*(.9-.12*ex);Fy0*=S.race?(.66-.3*ex):.45;slip=Math.min(1,.45+ex*.5+abs(u)*.01);if(!front)spin=Math.max(spin,.35+ex*.65)}
-   else{const rem=Math.sqrt(Fmax*Fmax-Fl*Fl);if(abs(Fy0)>rem)Fy0=sgn(Fy0)*rem}
+   if(abs(Fl)>FmL){const ex=clamp(abs(Fl)/FmL-1,0,1.5)/1.5;Fl=sgn(Fl)*FmL*(.9-.12*ex);Fy0*=S.race?(.66-.3*ex):.45;slip=Math.min(1,.45+ex*.5+abs(u)*.01);if(!front)spin=Math.max(spin,.35+ex*.65)}
+   else{const rem=Math.sqrt(Math.max(0,Fmax*Fmax-Math.min(Fl*Fl,Fmax*Fmax*.9)));if(abs(Fy0)>rem)Fy0=sgn(Fy0)*rem}
    Fx=Fl;Fy=Fy0;const aa=abs(al);if(aa>.16)slip=Math.max(slip,Math.min(1,(aa-.16)*2.2)*Math.min(1,abs(u)/7))}
   v.wslip[i]=slip;if(slip>slipMax)slipMax=slip;
   const bx=Fx*cd-Fy*sd,by=Fx*sd+Fy*cd;
   tmpF.x=bx*c-by*s;tmpF.y=bx*s+by*c;tmpP.x=px+lx*c-ly*s;tmpP.y=py+lx*s+ly*c;B.applyForce(tmpF,tmpP,false)}
  v.slipMax=slipMax;v.slip=slipMax;
+ // FIKS3: fartsfølelse – data til FX/render/lyd (se notes/race-api.md): vektoverføring, fjærende karosseri, glattet sladd, nitrorykk
+ if(S.race){v.loadF=clamp(-v.ax/(GR*1.2),-1,1);v.loadL=clamp(v.ay/(GR*1.3),-1,1);
+  const pT=clamp(-v.ax*.0042,-.055,.055),rT=clamp(v.ay*.0036,-.05,.05);v.pitchV=(v.pitchV||0)+((pT-(v.pitch||0))*90-(v.pitchV||0)*9)*DT;v.pitch=(v.pitch||0)+v.pitchV*DT;
+  v.rollV=(v.rollV||0)+((rT-(v.roll||0))*110-(v.rollV||0)*11)*DT;v.roll=(v.roll||0)+v.rollV*DT;
+  const sf=clamp(Math.max(slipMax*clamp(sp/8,0,1),v.wheelspin,(abs(v.drift)-.06)*3*clamp(sp/10,0,1)),0,1);v.slipFx=(v.slipFx||0)+(sf-(v.slipFx||0))*(sf>(v.slipFx||0)?.35:.08);
+  if(v.boostKick>0)v.boostKick=Math.max(0,v.boostKick-DT*1.7)}
  const pws=v.wheelspin;v.wheelspin+=(spin-v.wheelspin)*(spin>v.wheelspin?.3:.08);
  if(S.race&&pws<.35&&v.wheelspin>=.35&&sp<14)W.event('burnout',v.x,v.y,20,{veh:v});
  // humpete underlag (krater, ruinhaug)
@@ -248,7 +264,10 @@ function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip
  // FIKS2: AI-racere får samme stabilitetshjelp (bakhjulsbilene spant ellers ut i de store motorveisvingene); driftkongen får litt mer slark
  const aiSt=v.driver==='ai'&&S.race&&v.aiStab!==false;
  if((isPl&&As.stabilitet!==false||aiSt)&&!v.wrecked&&!dm){if(hand)v.handT=0;else v.handT=(v.handT||0)+DT;
-  if(v.handT>.8&&sp>4&&v.gear>0){let wt=vx*Math.tan(v.delta)/S.wb;const wl=S.mu*GR/sp*1.05;wt=clamp(wt,-wl,wl);const ex=w-wt,th=aiSt?.16+(v.racer&&v.racer.ST&&v.racer.ST.drift?(S.drift||0)*.5*thr:0):.22+(S.race?(S.drift||0)*.9*thr:0);if(abs(ex)>th){B.applyTorque(-sgn(ex)*Math.min(abs(ex)-th,1.5)*B.getInertia()*(S.race?5.5:7),false)}}}
+  // FIKS3: AI-en «krabbet» ut av svingene med 4–8° sladd og full gass (antispinnen kuttet drivkraften så lenge bakdekkene gled) – lett vinkelretting når sladden er mer enn den trenger
+  if(aiSt&&v.handT>.5&&sp>8&&v.gear>0&&!(v.racer&&v.racer.ST&&v.racer.ST.drift&&abs(v.drift)<.25)){const b=v.drift,ex=abs(b)-(W.aiSlipDb!=null?W.aiSlipDb:.045);if(ex>0)B.applyTorque(sgn(b)*Math.min(ex,.25)*B.getInertia()*(W.aiSlipK!=null?W.aiSlipK:7)*clamp(thr*1.5,.4,1),false)}
+  // FIKS3: stabilitetshjelpen tillot opptil 0,6 rad/s ekstra giring på gass for bakhjulsbilene (Hammer/Sabel) – nå høyst W.stabDriftCap (0,22)·0,9
+  if(v.handT>.8&&sp>4&&v.gear>0){let wt=vx*Math.tan(v.delta)/S.wb;const wl=S.mu*GR/sp*1.05;wt=clamp(wt,-wl,wl);const ex=w-wt,th=aiSt?.16+(v.racer&&v.racer.ST&&v.racer.ST.drift?(S.drift||0)*.5*thr:0):.22+(S.race?Math.min(S.drift||0,W.stabDriftCap!=null?W.stabDriftCap:.22)*.9*thr:0);if(abs(ex)>th){B.applyTorque(-sgn(ex)*Math.min(abs(ex)-th,1.5)*B.getInertia()*(S.race?5.5:7),false)}}}
 }
 
 /* ---------------- skade ---------------- */

@@ -80,7 +80,8 @@ W.onHighway=function(x,y){const H=W.highway;if(!H)return false;const a=H.a,b=H.b
  for(const s of H.con){const h2=s.w/2+.5;if(s.x0===s.x1){if(Math.abs(x-s.x0)<h2&&y>=Math.min(s.y0,s.y1)-.5&&y<=Math.max(s.y0,s.y1)+.5)return true}else if(Math.abs(y-s.y0)<h2&&x>=Math.min(s.x0,s.x1)-.5&&x<=Math.max(s.x0,s.x1)+.5)return true}
  return false};
 /* Utenfor byen: gress med mindre man er på Ringveien eller på løpsbanens egen asfalt (W.trackRoad settes av race.js). */
-W.offRoad=function(x,y){if(x>-5&&x<W.SIZE+5&&y>-5&&y<W.SIZE+5)return false;if(W.onHighway(x,y))return false;if(W.trackRoad&&W.trackRoad(x,y))return false;return true};
+W.offRoad=function(x,y){if(W.trackIsland&&W.trackIsland(x,y))return true; // FIKS3-LØP: chikane-øyer i løp
+ if(x>-5&&x<W.SIZE+5&&y>-5&&y<W.SIZE+5)return false;if(W.onHighway(x,y))return false;if(W.trackRoad&&W.trackRoad(x,y))return false;return true};
 W.drawHighway=function(c){const H=W.highway;if(!H)return;const v=W.cam.view,pad=14;if(v.x0>-6&&v.x1<W.SIZE+6&&v.y0>-6&&v.y1<W.SIZE+6)return;
  const vis=(x0,y0,x1,y1)=>Math.max(x0,x1)>v.x0-pad&&Math.min(x0,x1)<v.x1+pad&&Math.max(y0,y1)>v.y0-pad&&Math.min(y0,y1)<v.y1+pad;
  const R=W.river,path=(w,col,dash)=>{c.strokeStyle=col;c.lineWidth=w;c.setLineDash(dash||[]);c.beginPath();
@@ -99,6 +100,70 @@ W.drawHighway=function(c){const H=W.highway;if(!H)return;const v=W.cam.view,pad=
  for(const s of H.segs)if(vis(s.x0,s.y0,s.x1,s.y1)){const nx=s.y0===s.y1?0:1,ny=s.y0===s.y1?1:0;for(const o of[-e,e]){c.moveTo(s.x0+nx*o,s.y0+ny*o);c.lineTo(s.x1+nx*o,s.y1+ny*o)}}
  for(const a of H.arcs)if(vis(a.cx-a.r,a.cy-a.r,a.cx+a.r,a.cy+a.r))for(const o of[-e,e]){c.moveTo(a.cx+Math.cos(a.a0)*(a.r+o),a.cy+Math.sin(a.a0)*(a.r+o));c.arc(a.cx,a.cy,a.r+o,a.a0,a.a1)}c.stroke();
  path(.18,'rgba(240,220,120,.75)',[3,3])};
+/* FIKS3-LØP (P2-G): ting langs Ringveien som farer forbi i fart – autovern med stolper, lyktestolper med arm (lys om natta), skiltportaler,
+   gangbroer over veien og trær utenfor. Bare tegning (ingen fysikk), enkle former, bygges én gang. I løp hoppes autovern over der banelinja krysser
+   (tilkoblinger) og trær der banen har egen asfalt. W.hwLamps=true: race.js legger da ikke egne lys langs banen på ringen (samme antall lys). */
+W.hwLamps=true;
+W.hwDecoBuild=function(){const H=W.highway;if(!H)return null;const S=W.SIZE,cx=S/2,cy=S/2,R=W.river,rg=E.seed(4711),hw=H.w/2;
+ const pieces=[];for(const g of H.segs){const l=Math.hypot(g.x1-g.x0,g.y1-g.y0),a=Math.atan2(g.y1-g.y0,g.x1-g.x0);pieces.push({l,at:u=>({x:g.x0+(g.x1-g.x0)*u/l,y:g.y0+(g.y1-g.y0)*u/l,a}),str:true})}
+ for(const c of H.arcs){const l=c.r*(c.a1-c.a0);pieces.push({l,at:u=>{const f=c.a0+u/c.r;return{x:c.cx+Math.cos(f)*c.r,y:c.cy+Math.sin(f)*c.r,a:f+Math.PI/2}},str:false})}
+ const D={rails:[],lamps:[],trees:[],gant:[],bridges:[]};const wet=(x,y)=>R&&y>R.y0-6&&y<R.y1+6;
+ const nearCon=(x,y,m)=>{for(const k of H.con){if(k.x0===k.x1){if(Math.abs(x-k.x0)<k.w/2+m&&y>=Math.min(k.y0,k.y1)-m&&y<=Math.max(k.y0,k.y1)+m)return true}else if(Math.abs(y-k.y0)<k.w/2+m&&x>=Math.min(k.x0,k.x1)-m&&x<=Math.max(k.x0,k.x1)+m)return true}return false};
+ const NAMES=['SENTRUM','HAVNA','INDUSTRIOMRÅDET','ELVA','BOLIGFELTET','SKOGEN','GÅRDEN','STÅLVERKET'];let gi=0,li=0;
+ for(const P of pieces){const step=6,n=Math.floor(P.l/step);
+  for(let q=0;q<n;q++){const p0=P.at(q*step),p1=P.at((q+1)*step),nx=-Math.sin(p0.a),ny=Math.cos(p0.a);
+   for(const sd of[-1,1]){const o=hw+1.1,x0=p0.x+nx*o*sd,y0=p0.y+ny*o*sd,x1=p1.x-Math.sin(p1.a)*o*sd,y1=p1.y+Math.cos(p1.a)*o*sd,mx=(x0+x1)/2,my=(y0+y1)/2;
+    const out=Math.hypot(mx-cx,my-cy)>Math.hypot(p0.x-cx,p0.y-cy);if(wet(mx,my))continue;if(!out&&nearCon(mx,my,2.5))continue;
+    D.rails.push({x0,y0,x1,y1,a:p0.a,out})}}
+  // lyktestolper vekselvis på hver side (34 m), arm inn over veien
+  for(let u=17;u<P.l-5;u+=34){const p=P.at(u),nx=-Math.sin(p.a),ny=Math.cos(p.a),sd=(li++%2)?1:-1,o=hw+2.0,bx=p.x+nx*o*sd,by=p.y+ny*o*sd;if(wet(bx,by)||nearCon(bx,by,3))continue;
+   D.lamps.push({x:bx,y:by,hx:p.x+nx*(hw-2.4)*sd,hy:p.y+ny*(hw-2.4)*sd})}
+  if(P.str){// skiltportaler på 1/4 og 3/4, gangbro midt på
+   for(const f of[.25,.75]){const p=P.at(P.l*f);if(wet(p.x,p.y))continue;D.gant.push({x:p.x,y:p.y,a:p.a,txt:NAMES[gi++%NAMES.length]})}
+   const p=P.at(P.l*.5);if(!wet(p.x,p.y))D.bridges.push({x:p.x,y:p.y,a:p.a})}
+  // trær utenfor autovernet: ytre side 14–45 m ut, indre side 14–28 m inn (ikke på tilkoblinger eller i elva)
+  for(let u=4;u<P.l;u+=9+rg()*8){const p=P.at(u),nx=-Math.sin(p.a),ny=Math.cos(p.a);for(const sd of[-1,1]){if(rg()<.35)continue;const o=hw+12+rg()*24,x=p.x+nx*o*sd,y=p.y+ny*o*sd;
+    const out=Math.hypot(x-cx,y-cy)>Math.hypot(p.x-cx,p.y-cy);if(!out&&o>hw+24)continue;if(x>-8&&x<S+8&&y>-8&&y<S+8)continue;if(wet(x,y)||nearCon(x,y,6)||W.onHighway(x,y))continue;
+    if(x<H.a-H.w-62||x>H.b+H.w+62||y<H.a-H.w-62||y>H.b+H.w+62)continue;D.trees.push({x,y,r:2+rg()*1.6,h:4.5+rg()*2.5,c:rg()<.5?'#2f5a2e':'#3b6b34'})}}}
+ W.hwLamps=true;return D};
+W.hwDecoTrack=function(D){const T=W.track,key=T||null;if(D._key===key)return;D._key=key;for(const r of D.rails)r.skip=false;for(const t of D.trees)t.skip=false;for(const g of D.gant)g.skip=false;if(!T||!T.line)return;
+ const L=T.line,G=new Map(),cell=8;for(const p of L){const k=Math.floor(p.x/cell)*100000+Math.floor(p.y/cell);let b=G.get(k);if(!b)G.set(k,b=[]);b.push(p)}
+ const near=(x,y,r,fn)=>{for(let i=Math.floor((x-r)/cell);i<=Math.floor((x+r)/cell);i++)for(let j=Math.floor((y-r)/cell);j<=Math.floor((y+r)/cell);j++){const b=G.get(i*100000+j);if(b)for(const p of b)if((p.x-x)**2+(p.y-y)**2<r*r&&fn(p))return true}return false};
+ for(const r of D.rails){const mx=(r.x0+r.x1)/2,my=(r.y0+r.y1)/2;r.skip=near(mx,my,(T.line[0].w||12)/2+2,p=>Math.abs(Math.sin(p.a-r.a))>.22)}
+ for(const t of D.trees)t.skip=near(t.x,t.y,t.r+9,()=>true);
+ const gates=[T.start,T.finish].concat(T.banners||[]).filter(Boolean);for(const g of D.gant)g.skip=gates.some(q=>Math.hypot(q.x-g.x,q.y-g.y)<30)};
+W.drawHighwayHigh=function(c){const H=W.highway;if(!H)return;const v=W.cam.view;if(v.x0>-6&&v.x1<W.SIZE+6&&v.y0>-6&&v.y1<W.SIZE+6)return;
+ const D=W.hwDeco||(W.hwDeco=W.hwDecoBuild());if(!D)return;W.hwDecoTrack(D);const hw=H.w/2,pad=10,inV=(x,y,m)=>x>v.x0-m&&x<v.x1+m&&y>v.y0-m&&y<v.y1+m,P=W.persp,night=1-W.daylight();
+ // trær (skygge-ellipse på bakken, to kroner i høyden)
+ for(const t of D.trees){if(t.skip||!inV(t.x,t.y,pad))continue;const p=P(t.x,t.y,t.h),q=P(t.x,t.y,t.h*.75);c.fillStyle='rgba(0,0,0,.22)';c.beginPath();c.arc(t.x+.8,t.y+.8,t.r*.9,0,7);c.fill();
+  c.fillStyle=t.c;c.beginPath();c.arc(q.x,q.y,t.r,0,7);c.fill();c.fillStyle=t.c==='#2f5a2e'?'#46803f':'#56904a';c.beginPath();c.arc(p.x-t.r*.2,p.y-t.r*.2,t.r*.62,0,7);c.fill()}
+ // autovern: stolper og skinne
+ c.lineCap='butt';c.strokeStyle='#9aa0a8';c.lineWidth=.24;c.beginPath();let any=false;
+ for(const r of D.rails){if(r.skip||!inV(r.x0,r.y0,pad))continue;any=true;const t=P(r.x0,r.y0,.75);c.moveTo(r.x0,r.y0);c.lineTo(t.x,t.y)}if(any)c.stroke();
+ if(any){c.strokeStyle='#c9ccd2';c.lineWidth=.3;c.beginPath();for(const r of D.rails){if(r.skip||!inV(r.x0,r.y0,pad))continue;const a=P(r.x0,r.y0,.75),b=P(r.x1,r.y1,.75);c.moveTo(a.x,a.y);c.lineTo(b.x,b.y)}c.stroke()}
+ // lyktestolper
+ c.strokeStyle='rgba(0,0,0,.25)';c.lineWidth=.3;c.beginPath();for(const l of D.lamps){if(!inV(l.x,l.y,14))continue;c.moveTo(l.x+.3,l.y+.3);c.lineTo(l.x+2.6,l.y+2.6)}c.stroke();
+ c.strokeStyle='#a3aab4';c.lineWidth=.32;c.beginPath();const heads=[];for(const l of D.lamps){if(!inV(l.x,l.y,14))continue;const t=P(l.x,l.y,8.5),h=P(l.hx,l.hy,8.5);c.moveTo(l.x,l.y);c.lineTo(t.x,t.y);c.lineTo(h.x,h.y);heads.push([h,l])}c.stroke();
+ for(const [h,l] of heads){c.fillStyle='#2b2f36';c.fillRect(h.x-.75,h.y-.4,1.5,.8);c.fillStyle=night>.25?'#fff3cf':'#e8ebef';c.fillRect(h.x-.6,h.y-.28,1.2,.56);if(night>.25)W.light(l.hx,l.hy,16,'#ffd9a8',.55*night)}
+ // gangbroer (dekke i 6 m høyde, trapperamper i hver ende)
+ for(const b of D.bridges){if(!inV(b.x,b.y,30))continue;const nx=-Math.sin(b.a),ny=Math.cos(b.a),tx=Math.cos(b.a),ty=Math.sin(b.a),half=hw+5,w2=1.6,hgt=6;
+  const Q=(o,t,h)=>P(b.x+nx*o+tx*t,b.y+ny*o+ty*t,h);
+  for(const sd of[-1,1]){const a=Q(sd*half,-w2,hgt),bb=Q(sd*half,w2,hgt),e1=Q(sd*(half+12),w2,0),e0=Q(sd*(half+12),-w2,0);c.fillStyle='#7d7a73';c.beginPath();c.moveTo(a.x,a.y);c.lineTo(bb.x,bb.y);c.lineTo(e1.x,e1.y);c.lineTo(e0.x,e0.y);c.closePath();c.fill();
+   const p0=Q(sd*(half-1),0,0),p1=Q(sd*(half-1),0,hgt);c.strokeStyle='#5f5c56';c.lineWidth=.8;c.beginPath();c.moveTo(p0.x,p0.y);c.lineTo(p1.x,p1.y);c.stroke()}
+  const a0=Q(-half,-w2,hgt),a1=Q(half,-w2,hgt),b1=Q(half,w2,hgt),b0=Q(-half,w2,hgt),s0=Q(-half,w2,hgt-.9),s1=Q(half,w2,hgt-.9);
+  c.fillStyle='#5f5c56';c.beginPath();c.moveTo(b0.x,b0.y);c.lineTo(b1.x,b1.y);c.lineTo(s1.x,s1.y);c.lineTo(s0.x,s0.y);c.closePath();c.fill();
+  c.fillStyle='#a6a39b';c.beginPath();c.moveTo(a0.x,a0.y);c.lineTo(a1.x,a1.y);c.lineTo(b1.x,b1.y);c.lineTo(b0.x,b0.y);c.closePath();c.fill();
+  const r0=Q(-half,-w2,hgt+1),r1=Q(half,-w2,hgt+1),r2=Q(half,w2,hgt+1),r3=Q(-half,w2,hgt+1);c.strokeStyle='#e2e0da';c.lineWidth=.14;c.beginPath();c.moveTo(r0.x,r0.y);c.lineTo(r1.x,r1.y);c.moveTo(r3.x,r3.y);c.lineTo(r2.x,r2.y);c.stroke();
+  if(night>.25)W.light(b.x,b.y,10,'#cfe2ff',.35*night)}
+ // skiltportaler (grønne skilt med hvit tekst)
+ for(const g of D.gant){if(g.skip||!inV(g.x,g.y,20))continue;const nx=-Math.sin(g.a),ny=Math.cos(g.a),o=hw+1.6,ax=g.x+nx*o,ay=g.y+ny*o,bx=g.x-nx*o,by=g.y-ny*o,ta=P(ax,ay,7),tb=P(bx,by,7);
+  c.strokeStyle='#4a4e56';c.lineWidth=.35;c.beginPath();c.moveTo(ax,ay);c.lineTo(ta.x,ta.y);c.moveTo(bx,by);c.lineTo(tb.x,tb.y);c.stroke();
+  // skiltet sett ovenfra: grønn tavle (1,8 m dyp) i 7 m høyde med teksten på tvers av veien
+  const tx=Math.cos(g.a),ty=Math.sin(g.a),Q=(o,t)=>P(g.x+nx*o+tx*t,g.y+ny*o+ty*t,7),c0=Q(hw-.6,-.9),c1=Q(-(hw-.6),-.9),c2=Q(-(hw-.6),.9),c3=Q(hw-.6,.9);
+  c.fillStyle='rgba(0,0,0,.25)';c.fillRect(g.x-tx*.9+1.2-hw*Math.abs(nx),g.y-ty*.9+1.2-hw*Math.abs(ny),Math.abs(nx)*2*hw+Math.abs(tx)*1.8,Math.abs(ny)*2*hw+Math.abs(ty)*1.8);
+  c.fillStyle='#1f6a3e';c.beginPath();c.moveTo(c0.x,c0.y);c.lineTo(c1.x,c1.y);c.lineTo(c2.x,c2.y);c.lineTo(c3.x,c3.y);c.closePath();c.fill();c.strokeStyle='#e8efe8';c.lineWidth=.14;c.stroke();
+  const mx=(c0.x+c1.x+c2.x+c3.x)/4,my=(c0.y+c1.y+c2.y+c3.y)/4,len=Math.hypot(c1.x-c0.x,c1.y-c0.y),ang=Math.atan2(c1.y-c0.y,c1.x-c0.x);
+  c.save();c.translate(mx,my);c.rotate(ang+(Math.cos(ang)<-1e-3||(Math.abs(Math.cos(ang))<1e-3&&Math.sin(ang)<0)?Math.PI:0));c.fillStyle='#ffffff';c.font='800 1.15px system-ui,sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText(g.txt,0,.05,len*.9);c.restore()}};
 /* Murer: steinmurer rundt gårder, betongmurer rundt industri, lave murer rundt parker. Spots {type:'mur',x0,y0,x1,y1,mat,h}. */
 W.buildWalls=function(){for(const k of W.blocks){const mat=k.d==='industry'?'betong':k.d==='farm'?'stein':k.d==='park'?'tegl':null;if(!mat)continue;const o=.4,x0=k.ix0+o,y0=k.iy0+o,x1=k.ix1-o,y1=k.iy1-o,h=mat==='betong'?2.6:mat==='stein'?1.2:1,g=8;
   const seg=(ax,ay,bx,by)=>W.propSpots.push({type:'mur',x0:ax,y0:ay,x1:bx,y1:by,mat,h,thick:mat==='betong'?.5:.7});
@@ -393,10 +458,17 @@ W.camDirector={active:false,z:10,x:0,y:0,lx:0,ly:0,pz:1,pzT:0,pzD:0,pzA:1,focusE
   const nit=pv&&pv.nitroOn?.9:1;this.spdZ=E.damp(this.spdZ,E.clamp(1.34-sp/52,.55,1.34)*nit,sp>this.lastSp?1.1:1.8,rdt);this.lastSp=sp;zt=base*this.spdZ;
   // framoverblikk ≥ 2,1 s: bilen legges bakerst i feltet som er fritt for HUD (this.safe, px) mot fartsretningen,
   // og zoomen settes så strekningen fra bilen til kanten av feltet dekker minst 2,1 s – også på tvers i stående modus
-  const Sf=this.safe||{t:0,b:0,l:0,r:0},mE=Sf.m==null?44:Math.min(44,Sf.m),fx0=Sf.l,fx1=E.W-Sf.r,fy0=Sf.t,fy1=E.H-Sf.b,fcx=(fx0+fx1)/2,fcy=(fy0+fy1)/2;
-  const hx=Math.max(20,(fx1-fx0)/2-mE),hy=Math.max(20,(fy1-fy0)/2-mE),e=Math.min(Math.abs(ux)>1e-3?hx/Math.abs(ux):1e9,Math.abs(uy)>1e-3?hy/Math.abs(uy):1e9);
+  // FIKS3-LØP (P2-C/D): bakmarg = 16 % av feltet langs fartsretningen (bilen står tydelig innenfor kanten, ikke helt ute), og et zoomgulv
+  // som holder egen bil ≥ 18,5 CSS-px lang. Stående: bilstørrelsen vinner (framoverblikket blir det feltet gir). Liggende: gulvet gjelder bare
+  // så lenge framoverblikket holder ≥ 1,85 s – langs den korte aksen zoomes det heller ut. Høyere gulv = mindre areal = bedre fps.
+  const Sf=this.safe||{t:0,b:0,l:0,r:0},fx0=Sf.l,fx1=E.W-Sf.r,fy0=Sf.t,fy1=E.H-Sf.b,fcx=(fx0+fx1)/2,fcy=(fy0+fy1)/2,fw=fx1-fx0,fh=fy1-fy0;
+  const mE=W.raceMode?Math.max(Sf.m==null?44:Math.min(44,Sf.m),.16*(Math.abs(ux)*fw+Math.abs(uy)*fh)):(Sf.m==null?44:Math.min(44,Sf.m));
+  const hx=Math.max(20,fw/2-mE),hy=Math.max(20,fh/2-mE),e=Math.min(Math.abs(ux)>1e-3?hx/Math.abs(ux):1e9,Math.abs(uy)>1e-3?hy/Math.abs(uy):1e9);
   const kb=W.raceMode?E.clamp((sp-3)/14,0,1):E.clamp((sp-3)/10,0,1)*.6,ahead=e*(1+kb)+mE*.6,need=sp*(hx<hy?2.1+.2*Math.abs(ux):2.1+.2*Math.abs(uy)); // langs skjermens lange akse 2,1 s, på tvers 2,3 s; utzoomen ellers mindre i fart (bilen større)
-  if(W.raceMode&&need>1)zt=Math.min(zt,ahead/need);zt=Math.max(zt,base*.34);
+  if(W.raceMode&&need>1)zt=Math.min(zt,ahead/need);
+  if(W.raceMode&&pv){const len=(pv.car&&pv.car.len)||pv.len||4.2,zCar=(this.carPx||17)/len*(W.zoomMul||1),land=E.W>E.H*1.15;
+   this.zCar=zCar;zt=Math.max(zt,land&&sp>3?Math.min(zCar,ahead/(sp*(this.minLook||1.85))):zCar)}
+  zt=Math.max(zt,base*(W.raceMode?.3:.34));
   this.csx=E.damp(this.csx==null?fcx:this.csx,fcx-ux*e*kb,3,rdt);this.csy=E.damp(this.csy==null?fcy:this.csy,fcy-uy*e*kb,3,rdt);
   // fartsfølelse i løp: fartslinjer fra ~90 km/t, uskarphet og lett risting over ~150 km/t
   if(W.raceMode&&pv&&!this.cin&&rdt>0){const kf=E.clamp((sp-25)/30,0,1);if(kf>0&&W.fx.speedLines)W.fx.speedLines(kf*(pv.nitroOn?1.3:.95));
@@ -434,7 +506,7 @@ const GAME={key:'sving_by',name:'Sving',sub:'Byen lever – kjør, krasj, tjen p
   W.drawGround(c);W.drawRiver(c);W.drawHighway(c);for(const m of W.mods)if(m.drawGround)m.drawGround(c);for(const m of W.mods)if(m.drawDecal)m.drawDecal(c);
   W.drawSignals(c);for(const m of W.mods)if(m.drawLow)m.drawLow(c);
   if(W.player.dbg){const p=W.player.dbg.getPosition();c.fillStyle='#fff';c.beginPath();c.arc(p.x,p.y,.8,0,7);c.fill()}
-  for(const m of W.mods)if(m.drawMid)m.drawMid(c);E.drawParts(c);W.drawBuildings(c);for(const m of W.mods)if(m.drawHigh)m.drawHigh(c);
+  for(const m of W.mods)if(m.drawMid)m.drawMid(c);E.drawParts(c);W.drawBuildings(c);W.drawHighwayHigh(c);for(const m of W.mods)if(m.drawHigh)m.drawHigh(c);
   if(W.selected){const b=W.selected;c.strokeStyle='#ffd166';c.lineWidth=.5;c.setLineDash([1.5,1]);c.strokeRect(b.x0,b.y0,b.w,b.h);c.setLineDash([])}
   c.restore();for(const m of W.mods)if(m.drawLight)m.drawLight(c)},
  hud(c){const P=W.player,W2=E.W;
