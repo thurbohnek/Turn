@@ -25,6 +25,11 @@ function puff(rgb,seed){const S=64,c=mk(S),x=c.getContext('2d'),rs=E.seed(seed||
  x.globalCompositeOperation='destination-in';const m=x.createRadialGradient(S/2,S/2,0,S/2,S/2,S/2);m.addColorStop(0,'rgba(0,0,0,1)');m.addColorStop(.6,'rgba(0,0,0,.85)');m.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=m;x.fillRect(0,0,S,S);return c}
 const FLAME_RAMP=[[255,250,228],[255,238,165],[255,216,104],[255,184,62],[255,146,38],[244,108,26],[216,76,18],[178,52,14],[126,34,11],[70,20,8]];
 const flameSpr=FLAME_RAMP.map(c=>radial(c,[[0,1],[.22,.8],[.5,.3],[1,0]],64));
+// nitro: hvit-blå kjerne → cyan → dyp blå → fiolett → oransje ytterkant
+const NIT_RAMP=[[235,248,255],[170,225,255],[95,175,255],[60,120,255],[70,80,240],[120,70,220],[255,140,60],[230,90,30]];
+const nitSpr=NIT_RAMP.map(c=>radial(c,[[0,1],[.25,.75],[.55,.25],[1,0]],64));
+const STAR_COL=['#ff4d6d','#ffd23d','#5ee0ff','#8dff6a','#ff9a3d','#c77dff','#ffffff','#ff6ad5'];
+const starSpr=STAR_COL.map(h=>{const c=rgbOf(h);return radial([Math.min(255,c[0]*.6+110),Math.min(255,c[1]*.6+110),Math.min(255,c[2]*.6+110)],[[0,1],[.18,.85],[.45,.3],[1,0]],32)});
 const GLOW=[[0,1],[.2,.6],[.5,.18],[1,0]];
 const emberSpr=radial([255,160,60],GLOW,32),hotSpr=radial([255,244,214],GLOW,64),orangeSpr=radial([255,150,60],GLOW,64),mistSpr=radial([225,236,250],[[0,.85],[.5,.35],[1,0]],32);
 const SMOKE_SH=[[236,238,242],[206,206,208],[172,170,168],[136,134,132],[102,100,98],[72,70,68],[46,44,43],[26,25,25]];
@@ -66,14 +71,14 @@ const px=new Float32Array(MAXP),py=new Float32Array(MAXP),pz=new Float32Array(MA
  pl=new Float32Array(MAXP),pm=new Float32Array(MAXP),ps=new Float32Array(MAXP),pg=new Float32Array(MAXP),pr=new Float32Array(MAXP),pvr=new Float32Array(MAXP),pa=new Float32Array(MAXP),
  pt=new Uint8Array(MAXP),pc=new Uint8Array(MAXP);
 let NP=0;
-const T_FLAME=0,T_CORE=1,T_EMBER=2,T_SMOKE=3,T_SPARK=4,T_DEBRIS=5,T_GLASS=6,T_WATER=7,T_DUST=8,T_EXH=9,T_MIST=10,T_CDUST=11,NT=12;
+const T_FLAME=0,T_CORE=1,T_EMBER=2,T_SMOKE=3,T_SPARK=4,T_DEBRIS=5,T_GLASS=6,T_WATER=7,T_DUST=8,T_EXH=9,T_MIST=10,T_CDUST=11,T_TSM=12,T_NIT=13,T_STAR=14,NT=15;
 //            flame core ember smoke spark debris glass water dust exh mist
-const DRAG=  [2.0, 3.2, 1.0,  .55, .5,  .35,  .45,  .25, 1.6, 2.4, 1.8, 1.05];
-const WINDK= [.9,  .4,  1.4,  .55, 0,   0,    0,    .05, .5,  .45, .9, .3 ];
-const BUOY=  [2.2, .8,  1.0,  .35, 0,   0,    0,    0,   .1,  .2,  .3, .1 ];
-const GRAV=  [0,   0,   0,    0,   7.5, 9.8,  9.8,  9.8, 0,   0,   0,  0  ];
-const REST=  [0,   0,   0,    0,   .38, .3,   .22,  0,   0,   0,   0,  0  ];
-const GAS=   [1,1,1,1,0,0,0,0,1,1,1,1];
+const DRAG=  [2.0, 3.2, 1.0,  .55, .5,  .35,  .45,  .25, 1.6, 2.4, 1.8, 1.05, 1.1, 4.5, 1.25];
+const WINDK= [.9,  .4,  1.4,  .55, 0,   0,    0,    .05, .5,  .45, .9, .3, .32, .1, .05 ];
+const BUOY=  [2.2, .8,  1.0,  .35, 0,   0,    0,    0,   .1,  .2,  .3, .1, .06, .3, 0 ];
+const GRAV=  [0,   0,   0,    0,   7.5, 9.8,  9.8,  9.8, 0,   0,   0,  0, 0, 0, 3.2 ];
+const REST=  [0,   0,   0,    0,   .38, .3,   .22,  0,   0,   0,   0,  0, 0, 0, 0 ];
+const GAS=   [1,1,1,1,0,0,0,0,1,1,1,1,1,1,0];
 const DK=new Float32Array(NT);
 const pal=[],palIdx=new Map();
 function palette(col){col=typeof col==='string'?col:'#55524e';let i=palIdx.get(col);if(i!=null)return i;if(pal.length>=250)return 0;const c=rgbOf(col);i=pal.length;
@@ -97,7 +102,7 @@ function updParts(dt){if(dt<=0)return;let cdc=0;const wx=FXS.wind.x,wy=FXS.wind.
    else if(t===T_FLAME){vx+=Math.sin(l*21+i*.7)*2.2*dt;vy+=Math.cos(l*17+i)*2.2*dt}
    z+=vz*dt;let s=ps[i]+pg[i]*dt;if(s<.02)s=.02;ps[i]=s}
   else{vz-=GRAV[t]*dt;z+=vz*dt;pr[i]+=pvr[i]*dt;
-   if(z<=0){z=0;
+   if(z<=0){z=0;if(t===T_STAR){kill(i);i--;continue}
     if(t===T_WATER){if(R()<.06)puddle(px[i],py[i],.3+R()*.25,8+R()*8);kill(i);i--;continue}
     if(vz<-1.4){vz=-vz*REST[t];vx*=.62;vy*=.62;pvr[i]*=.5;if(t===T_GLASS&&R()<.3)pa[i]=1.6}
     else{vz=0;if(t===T_SPARK){vx*=.9;vy*=.9;if(pl[i]>.25)pl[i]=.25}
@@ -119,6 +124,10 @@ function drawPartsMid(c0){if(!NP)return;const v=W.cam.view,K=W.PERS,cx=W.cam.x,c
   const age=1-pl[i]/pm[i],a=pa[i]*(age<.12?age/.12:1)*(1-age);if(a<.01)continue;c.globalAlpha=a;
   const spr=t===T_DUST?dustSpr[i&1]:smokeSpr[pc[i]][i&1];c.drawImage(spr,x-s,y-s,s*2,s*2)}
  if(c){c0.save();softEnd(c0);c0.restore()}}
+function drawTireSmoke(c){if(!NP)return;const v=W.cam.view,K=W.PERS,cx=W.cam.x,cy=W.cam.y,m=4;let sc=null;
+ for(let i=0;i<NP;i++){if(pt[i]!==T_TSM)continue;const z=pz[i],x=px[i]+(px[i]-cx)*z*K,y=py[i]+(py[i]-cy)*z*K,s=ps[i];if(x+s<v.x0-m||x-s>v.x1+m||y+s<v.y0-m||y-s>v.y1+m)continue;
+  const age=1-pl[i]/pm[i];let a=pa[i]*(age<.08?age/.08:1)*Math.pow(1-age,1.1);if(a<.008)continue;if(!sc)sc=softBegin();sc.globalAlpha=a;sc.drawImage(smokeSpr[pc[i]][i&1],x-s,y-s,s*2,s*2)}
+ if(sc){const sm=W.render&&W.render.shadowMask&&W.render._shA>0?W.render.shadowMask():null;if(sm&&sm.cv){sc.globalCompositeOperation='source-atop';sm.end(sc,W.render._shA*.9);sc.globalCompositeOperation='source-over'}c.save();softEnd(c);c.restore()}}
 function drawPartsHigh(c){if(!NP)return;const v=W.cam.view,K=W.PERS,cx=W.cam.x,cy=W.cam.y,m=4,dark=FXS.dark;c.save();c.globalCompositeOperation='source-over';
  // 1) røyk og dis (lavoppløst lag)
  {let sc=null;for(let i=0;i<NP;i++){const t=pt[i];if(t!==T_SMOKE&&t!==T_MIST&&t!==T_CDUST)continue;const z=pz[i],x=px[i]+(px[i]-cx)*z*K,y=py[i]+(py[i]-cy)*z*K,s=ps[i];if(x+s<v.x0-m||x-s>v.x1+m||y+s<v.y0-m||y-s>v.y1+m)continue;
@@ -140,10 +149,11 @@ function drawPartsHigh(c){if(!NP)return;const v=W.cam.view,K=W.PERS,cx=W.cam.x,c
   for(let i=0;i<NP;i++){if(pt[i]!==T_EMBER)continue;const f=Math.sin(pl[i]*23+i),age=1-pl[i]/pm[i];if((f>0&&age<.6)===!!pass)continue;const z=pz[i],x=px[i]+(px[i]-cx)*z*K,y=py[i]+(py[i]-cy)*z*K;if(x<v.x0-m||x>v.x1+m||y<v.y0-m||y>v.y1+m)continue;
    const r=ps[i]*(pass?1.3:1)*(1-age*.5);c.rect(x-r,y-r,r*2,r*2);any=true}if(any)c.fill()}
  // flammetunger: strukket og lent etter vinden (felles 2x2-matrise, bare translasjon per partikkel)
- let fc=null;for(let i=0;i<NP;i++)if(pt[i]<=T_CORE){fc=flameL.begin();fc.globalCompositeOperation='lighter';break}
+ let fc=null;for(let i=0;i<NP;i++)if(pt[i]<=T_CORE||pt[i]===T_NIT){fc=flameL.begin();fc.globalCompositeOperation='lighter';break}
  if(fc){const c=fc;const B0=c.getTransform(),wa=Math.atan2(FXS.wind.y,FXS.wind.x),ws=Math.hypot(FXS.wind.x,FXS.wind.y),sx=1+Math.min(.6,ws*.25),sy=.82,co=Math.cos(wa),si=Math.sin(wa),
   M0=co*sx,M1=si*sx,M2=-si*sy,M3=co*sy,ta=B0.a*M0+B0.c*M1,tb=B0.b*M0+B0.d*M1,tc=B0.a*M2+B0.c*M3,td=B0.b*M2+B0.d*M3;
- for(let i=0;i<NP;i++){const t=pt[i];if(t>T_CORE)continue;const z=pz[i],x=px[i]+(px[i]-cx)*z*K,y=py[i]+(py[i]-cy)*z*K,s=ps[i];if(x+s<v.x0-m||x-s>v.x1+m||y+s<v.y0-m||y-s>v.y1+m)continue;
+ for(let i=0;i<NP;i++){const t=pt[i];if(t>T_CORE&&t!==T_NIT)continue;const z=pz[i],x=px[i]+(px[i]-cx)*z*K,y=py[i]+(py[i]-cy)*z*K,s=ps[i];if(x+s<v.x0-m||x-s>v.x1+m||y+s<v.y0-m||y-s>v.y1+m)continue;
+  if(t===T_NIT){const age=1-pl[i]/pm[i],ri=Math.min(7,(age*8)|0),a=pa[i]*(age>.5?(1-age)*2:1);if(a<.01)continue;c.globalAlpha=a;const r=s*(1+age*.8);c.setTransform(B0);c.drawImage(nitSpr[ri],x-r,y-r,r*2,r*2);continue}
   const age=1-pl[i]/pm[i],ri=t===T_CORE?Math.min(9,(age*4)|0):Math.min(9,(1.5+age*8.5)|0),a=pa[i]*(age<.1?age/.1:1)*(age>.6?(1-age)/.4:1)*flA;if(a<.01)continue;c.globalAlpha=a;const r=s*(t===T_CORE?1:1-age*.4);
   c.setTransform(ta,tb,tc,td,B0.a*x+B0.c*y+B0.e,B0.b*x+B0.d*y+B0.f);c.drawImage(flameSpr[ri],-r,-r,r*2,r*2)}
  c.setTransform(B0);}
@@ -153,14 +163,17 @@ function drawPartsHigh(c){if(!NP)return;const v=W.cam.view,K=W.PERS,cx=W.cam.x,c
  for(let b=0;b<3;b++){if(!nb[b])continue;c.strokeStyle=SC[b];c.lineWidth=SW[b];c.beginPath();const B=sparkBuckets[b];
   for(let k=0;k<nb[b];k++){const i=B[k],z=pz[i],x=px[i]+(px[i]-cx)*z*K,y=py[i]+(py[i]-cy)*z*K,tl=.028;c.moveTo(x,y);c.lineTo(x-pvx[i]*tl,y-pvy[i]*tl-pvz[i]*tl*.3)}c.stroke()}
  if(nb[0]>0){c.globalAlpha=.5;for(let k=0;k<nb[0];k+=2){const i=sparkBuckets[0][k],z=pz[i],x=px[i]+(px[i]-cx)*z*K,y=py[i]+(py[i]-cy)*z*K;c.drawImage(hotSpr,x-.22,y-.22,.44,.44)}}
+ for(let i=0;i<NP;i++){if(pt[i]!==T_STAR)continue;const z=pz[i],x=px[i]+(px[i]-cx)*z*K,y=py[i]+(py[i]-cy)*z*K;if(x<v.x0-m||x>v.x1+m||y<v.y0-m||y>v.y1+m)continue;
+  const age=1-pl[i]/pm[i],tw=age>.6?(.5+.5*Math.sin(pl[i]*40+i)):1,a=pa[i]*(1-age*age)*tw;if(a<.02)continue;const r=ps[i]*(1-age*.5);c.globalAlpha=Math.min(1,a);c.drawImage(starSpr[pc[i]&7],x-r,y-r,r*2,r*2);
+  if(age<.5){c.globalAlpha=a*.35;c.drawImage(starSpr[pc[i]&7],x-pvx[i]*.06-r*.6,y-pvy[i]*.06-pvz[i]*.02-r*.6,r*1.2,r*1.2)}}
  for(let i=0;i<NP;i++){if(pt[i]!==T_GLASS||pa[i]<=1)continue;pa[i]-=.08;const x=px[i],y=py[i];if(!W.inView(x,y,1))continue;c.globalAlpha=(pa[i]-1)*1.6;c.drawImage(hotSpr,x-.3,y-.3,.6,.6)}
  c.restore()}
 
 /* =====================================================================
    DEKALER: chunk-canvaser (32 m, 8 px/m) + dynamiske vannpytter
    ===================================================================== */
-const DCS=32,DPPM=8,DPX=DCS*DPPM,MAXCH=56,chunks=new Map();let fadeIdx=0,fadeT=0;
-function getChunk(ix,iy){if(ix<-2||iy<-2||ix>W.SIZE/DCS+2||iy>W.SIZE/DCS+2)return null;const k=(ix+10)*1000+(iy+10);let ch=chunks.get(k);
+const DCS=32,DPPM=8,DPX=DCS*DPPM,chunks=new Map();let MAXCH=56;let fadeIdx=0,fadeT=0;
+function getChunk(ix,iy){MAXCH=W.track?84:56;if(ix<-2||iy<-2||ix>W.SIZE/DCS+2||iy>W.SIZE/DCS+2)return null;const k=(ix+10)*1000+(iy+10);let ch=chunks.get(k);
  if(!ch){if(chunks.size>=MAXCH)evictChunk();const cv=mk(DPX),x=cv.getContext('2d');x.setTransform(DPPM,0,0,DPPM,-ix*DCS*DPPM,-iy*DCS*DPPM);x.lineCap='round';x.lineJoin='round';ch={cv,x,ix,iy,used:FXS.frame,k};chunks.set(k,ch)}
  ch.used=FXS.frame;return ch}
 function evictChunk(){let best=null;for(const ch of chunks.values()){if(W.inView((ch.ix+.5)*DCS,(ch.iy+.5)*DCS,DCS))continue;if(!best||ch.used<best.used)best=ch}if(!best)best=chunks.values().next().value;if(best){best.cv.width=1;chunks.delete(best.k)}}
@@ -176,7 +189,7 @@ function oil(x,y,r){if(!ok(x)||!ok(y))return;r=cl(r||1,.2,12);stamp(oilSpr[(R()*
 function bakeBit(i){const x=px[i],y=py[i],s=ps[i],t=pt[i],ch=getChunk(Math.floor(x/DCS),Math.floor(y/DCS));if(!ch)return;const g=ch.x;g.globalCompositeOperation='source-over';
  if(t===T_GLASS){g.globalAlpha=.75;g.fillStyle=pc[i]?'#9cc4dc':'#cfe6f5';g.fillRect(x-s*.4,y-s*.4,s*.8,s*.8);return}
  const co=Math.cos(pr[i])*s,si=Math.sin(pr[i])*s;g.globalAlpha=.92;g.fillStyle=pal[pc[i]].d;g.beginPath();g.moveTo(x+co-si*.55,y+si+co*.55);g.lineTo(x-co-si*.55,y-si+co*.55);g.lineTo(x-co+si*.55,y-si-co*.55);g.lineTo(x+co+si*.55,y+si-co*.55);g.closePath();g.fill()}
-function fadeDecals(dt){fadeT+=dt;if(fadeT<1||!chunks.size)return;fadeT=0;const arr=[...chunks.values()];fadeIdx=(fadeIdx+1)%arr.length;const g=arr[fadeIdx].x;g.save();g.setTransform(1,0,0,1,0,0);g.globalCompositeOperation='destination-out';g.globalAlpha=.06;g.fillStyle='#000';g.fillRect(0,0,DPX,DPX);g.restore()}
+function fadeDecals(dt){fadeT+=dt;if(W.track&&fadeT<20)return;if(fadeT<1||!chunks.size)return;fadeT=0;const arr=[...chunks.values()];fadeIdx=(fadeIdx+1)%arr.length;const g=arr[fadeIdx].x;g.save();g.setTransform(1,0,0,1,0,0);g.globalCompositeOperation='destination-out';g.globalAlpha=.06;g.fillStyle='#000';g.fillRect(0,0,DPX,DPX);g.restore()}
 // vannpytter (tørker)
 const puddles=[],ripples=[];
 function puddle(x,y,r,life){if(!ok(x)||!ok(y))return;for(const p of puddles){const d=Math.hypot(p.x-x,p.y-y);if(d<p.r*.9){p.r=Math.min(3.5,Math.sqrt(p.r*p.r+r*r*.35));p.life=Math.max(p.life,life||12);p.max=Math.max(p.max,p.life);return}}
@@ -242,6 +255,49 @@ function drawBooms(c){if(!booms.length)return;c.save();c.globalCompositeOperatio
  c.restore()}
 
 /* =====================================================================
+   RACINGEFFEKTER: eksosrør, raketter (fyrverkeri), korte lysblink, hendelser
+   ===================================================================== */
+const _ex1=[{x:0,y:0}],_ex2=[{x:0,y:0},{x:0,y:0}];
+function exhaustsOf(veh){if(veh.exhausts&&veh.exhausts.length)return veh.exhausts;const hl=(veh.len||4.4)/2,hw=(veh.wid||1.9)/2;
+ if(veh.car&&veh.car.exhaust===1||veh.len>7){_ex1[0].x=-hl-.05;_ex1[0].y=hw*.5;return _ex1}_ex2[0].x=-hl-.05;_ex2[0].y=-hw*.42;_ex2[1].x=-hl-.05;_ex2[1].y=hw*.42;return _ex2}
+const rockets=[],flashes=[],rings=[],jets=[];let jetN=0;
+function jet(x,y,a,len,wid,kind,alpha){if(jetN>=24)return;let j=jets[jetN];if(!j){j={};jets[jetN]=j}j.x=x;j.y=y;j.a=a;j.l=len;j.w=wid;j.k=kind;j.al=alpha==null?1:alpha;jetN++}
+const bfire=[];
+function drawJets(c){if(!jetN&&!bfire.length)return;c.save();c.globalCompositeOperation='lighter';const B=c.getTransform();
+ for(let i=0;i<bfire.length;i++){const b=bfire[i];const k=1-b.t/b.d;jet(b.x,b.y,b.a,b.l*(.6+.4*k),b.w,1,k)}
+ for(let i=0;i<jetN;i++){const j=jets[i];if(!W.inView(j.x,j.y,j.l+1))continue;c.setTransform(B);c.translate(j.x,j.y);c.rotate(j.a);const fl=.85+.15*Math.sin(W.t*90+i*1.7),L=j.l*fl,w=j.w;
+  if(j.k===0){c.globalAlpha=.4*j.al;c.drawImage(nitSpr[7],L*.35,-w*1.1,L*1.0,w*2.2);c.globalAlpha=.75*j.al;c.drawImage(nitSpr[4],-L*.1,-w*1.05,L*1.1,w*2.1);c.globalAlpha=.7*j.al;c.drawImage(nitSpr[2],-L*.06,-w*.6,L*.65,w*1.2);c.globalAlpha=.55*j.al;c.drawImage(nitSpr[0],-w*.3,-w*.3,w*.6,w*.6)}
+  else{c.globalAlpha=.8*j.al;c.drawImage(flameSpr[5],-L*.1,-w*1.3,L*1.15,w*2.6);c.globalAlpha=j.al;c.drawImage(flameSpr[2],-L*.05,-w*.7,L*.7,w*1.4);c.drawImage(flameSpr[0],-w*.5,-w*.5,w,w)}}
+ c.restore();jetN=0}
+function updRockets(dt){if(dt<=0)return;for(let i=rockets.length-1;i>=0;i--){const r=rockets[i];if(r.delay>0){r.delay-=dt;continue}r.t+=dt;
+  r.vz-=9.8*dt*.9;r.x+=r.vx*dt;r.y+=r.vy*dt;r.z+=r.vz*dt;
+  emit(T_SPARK,r.x,r.y,r.z,gauss()*1.5,gauss()*1.5,-2-R()*2,.35+R()*.3,.05,0,0,1);if(R()<.5)emit(T_SMOKE,r.x,r.y,r.z,gauss()*.3,gauss()*.3,0,1.2,.25,.5,1,.18);
+  if(r.vz<=2||r.t>2.4){rockets.splice(i,1);burst(r)}}}
+function burst(r){const n=r.kind===2?90:70,sp0=r.kind===1?9:12;flashes.push({x:r.x,y:r.y,z:r.z,t:0,d:.5,r:30,c:STAR_COL[r.col],flare:1.2});
+ W.event('firework',r.x,r.y,60,{z:r.z});
+ if(budget()>.85)return;for(let i=0;i<n;i++){const u=R()*2-1,th=R()*TAU,q=Math.sqrt(1-u*u),sp=sp0*(r.kind===1?(.9+R()*.15):(.5+R()*.6)),c=r.kind===2&&i&1?r.col2:r.col;
+  emit(T_STAR,r.x,r.y,r.z,Math.cos(th)*q*sp,Math.sin(th)*q*sp,u*sp+2,1.3+R()*1.1,.28+R()*.2,0,c,1)}
+ for(let i=0;i<14;i++)emit(T_SMOKE,r.x+gauss()*3,r.y+gauss()*3,r.z,gauss(),gauss(),0,3+R()*2,1.2+R(),.6,1,.12)}
+// grus/gress-støv bak racere som kjører utenfor asfalten (billig: bare racere i bildet)
+function autoDust(dt){if(dt<=0||!W.groundAt)return;const L=W.racers||W.vehicles;for(let i=0;i<L.length&&i<14;i++){const v=L[i];if(!v||!v.body||v._dead||v.wrecked||(v.z||0)>.2||!W.inView(v.x,v.y,8))continue;let sp=0;try{const lv=v.body.getLinearVelocity();sp=Math.hypot(lv.x,lv.y)}catch(_){continue}
+  if(sp<5||R()>dt*Math.min(14,sp*.5))continue;const g=W.groundAt(v.x,v.y);if(g!=='grass'&&g!=='lot')continue;const a=v.a||0,s=R()<.5?-1:1,bx=v.x-Math.cos(a)*(v.len||4.4)*.4-Math.sin(a)*(v.wid||1.9)*.4*s,by=v.y-Math.sin(a)*(v.len||4.4)*.4+Math.cos(a)*(v.wid||1.9)*.4*s;
+  W.fx.gravel(bx,by,-Math.cos(a)*sp*.15,-Math.sin(a)*sp*.15,g==='grass'?2:4)}}
+function updFlashes(dt){for(let i=bfire.length-1;i>=0;i--){const b=bfire[i];b.t+=dt;if(b.t>b.d)bfire.splice(i,1)}for(let i=flashes.length-1;i>=0;i--){const f=flashes[i];f.t+=dt;if(f.t>f.d){flashes.splice(i,1);continue}const k=1-f.t/f.d;
+  let x=f.x,y=f.y;if(f.z){x+= (x-W.cam.x)*f.z*W.PERS;y+=(y-W.cam.y)*f.z*W.PERS}W.light(x,y,f.r*(.6+.4*k),f.c,1.3*k,{bloom:1,day:.9,flare:f.flare?f.flare*k:.4*k})}
+ for(let i=rings.length-1;i>=0;i--){const g=rings[i];g.t+=dt;if(g.t>g.d)rings.splice(i,1)}}
+function drawRings(c){if(!rings.length)return;c.save();c.globalCompositeOperation='lighter';for(const g of rings){if(!W.inView(g.x,g.y,g.R))continue;const k=g.t/g.d,r=g.R*E.outCubic(k);c.globalAlpha=(1-k)*(1-k)*.8;c.strokeStyle=g.c;c.lineWidth=g.w*(1-k)+.05;c.beginPath();c.arc(g.x,g.y,r,0,TAU);c.stroke()}c.restore()}
+const seenEv=new WeakSet();
+function onEvents(){const P=W.player;for(const e of W.events){if(seenEv.has(e))continue;seenEv.add(e);const t=e.type;
+ if(t==='nitro_on'){const v=e.veh||(P&&P.veh);if(v&&ok(v.x)){const a=v.a||0;rings.push({x:v.x-Math.cos(a)*(v.len||4.4)*.6,y:v.y-Math.sin(a)*(v.len||4.4)*.6,t:0,d:.45,R:7,w:.6,c:'rgba(120,190,255,1)'});flashes.push({x:v.x-Math.cos(a)*3,y:v.y-Math.sin(a)*3,t:0,d:.25,r:14,c:'#7ab8ff',flare:1});
+   if(W.render&&v===(P&&P.veh))W.render.blurBoost(.7,.5)}}
+ else if(t==='land'){const v=e.veh;if(v&&ok(v.x)){const imp=+e.imp||1,k=cl(imp>20?imp/40:imp,0,2);W.fx.dust(v.x,v.y,Math.round(6+k*8));rings.push({x:v.x,y:v.y,t:0,d:.4,R:4+k*2,w:.35,c:'rgba(230,220,200,.8)'});
+   if(k>.6){const a=v.a||0;W.fx.sparks(v.x-Math.cos(a)*1.5,v.y-Math.sin(a)*1.5,-Math.cos(a)*6,-Math.sin(a)*6,Math.round(6+k*6))}}}
+ else if(t==='crash'){const imp=+e.imp||0;if(imp>9000&&ok(e.x))flashes.push({x:e.x,y:e.y,t:0,d:.1,r:6+Math.min(10,imp/4000),c:'#fff2d8'})}
+ else if(t==='backfire'){if(e.veh)W.fx.backfire(e.veh,e.big)}
+ else if(t==='finish'&&!W.race){const v=e.veh,mine=v&&P&&v===P.veh;if(mine||(e.pos!=null&&e.pos<=1)){const x=ok(e.x)?e.x:(v?v.x:W.cam.x),y=ok(e.y)?e.y:(v?v.y:W.cam.y);W.fx.fireworks(x+gauss()*10,y-8+gauss()*6,mine&&e.pos<=3?9:5)}}
+ else if(t==='podium'&&!W.race){W.fx.confetti(220);W.fx.fireworks(W.cam.x,W.cam.y-10,8)}}}
+
+/* =====================================================================
    OFFENTLIG API: W.fx
    ===================================================================== */
 const inV=(x,y,r)=>ok(x)&&ok(y)&&W.inView(x,y,r);
@@ -280,6 +336,40 @@ W.fx={
   ripples.push({x,y,r:.3*q,s:1.2+q*1.6,t:0,life:1.4+size*.5});if(ripples.length>30)ripples.shift()},
  geyser(x,y,k){if(!inV(x,y,20))return;k=cl(ok(k)?k:1,0,1.5);const n=(R()<1.1*k?1:0)+(R()<.3*k&&budget()<.5?1:0);for(let i=0;i<n;i++)emit(T_WATER,x+gauss()*.3,y+gauss()*.3,.3,gauss()*1.6,gauss()*1.6,(9+R()*5)*k,2.6,.09+R()*.1,0,0,1);if(R()<.4*k)emit(T_MIST,x+gauss(),y+gauss(),2+R()*6*k,FXS.wind.x*.5,FXS.wind.y*.5,.4,1.2+R(),.8+R()*.6,1.2,0,.3)},
  bubbles(x,y,n){if(!inV(x,y,15))return;n=cl(n==null?2:n|0,0,10);for(let i=0;i<n;i++)emit(T_WATER,x+gauss()*.6,y+gauss()*.6,.05,gauss()*.3,gauss()*.3,1.2+R()*1.4,.5,.06+R()*.06,0,0,1);if(R()<.3){ripples.push({x:x+gauss()*.5,y:y+gauss()*.5,r:.1,s:.8,t:0,life:.9});if(ripples.length>30)ripples.shift()}},
+ // --- racing (runde 3) ---
+ tireSmoke(x,y,amount,col){if(!inV(x,y,30))return;let n=amount==null?1:+amount;if(!(n>0))return;n=Math.min(n,4)*1.6;const b=budget();if(b>.75)n*=.35;else if(b>.55)n*=.65;
+  let cnt=n|0;if(R()<n-cnt)cnt++;const sh=shadeOf(col,0);
+  for(let i=0;i<cnt;i++)emit(T_TSM,x+gauss()*.35,y+gauss()*.35,.15+R()*.3,gauss()*1.2,gauss()*1.2,.15+R()*.25,3.5+R()*4.5,.45+R()*.35,.55+R()*.55,sh,.26+R()*.12)},
+ nitro(veh,k){if(!veh||!ok(veh.x)||!ok(veh.y)||veh._nitF===FXS.frame)return;veh._nitF=FXS.frame;k=k==null?1:cl(+k,0,1.5);const a=veh.a||0,co=Math.cos(a),si=Math.sin(a),hl=(veh.len||4.4)/2,hw=(veh.wid||1.9)/2,ex=exhaustsOf(veh);
+  let vx=0,vy=0;try{if(veh.body){const lv=veh.body.getLinearVelocity();vx=lv.x;vy=lv.y}}catch(_){}
+  W.light(veh.x-co*(hl+1),veh.y-si*(hl+1),7*k,'#4f9dff',.8*k,{bloom:.6,day:.7,flare:.25*k});
+  if(!inV(veh.x,veh.y,12))return;const fl=.8+.2*Math.sin(W.t*60);
+  for(const e of ex){const wx=veh.x+co*e.x-si*e.y,wy=veh.y+si*e.x+co*e.y,n=2+((R()*2)|0);jet(wx,wy,a+Math.PI+gauss()*.05,(1.6+R()*.9)*k,.28*Math.min(1.2,k),0,1);
+   for(let i=0;i<n;i++){const sp=9+R()*8;emit(T_NIT,wx-co*.1,wy-si*.1,.35,vx-co*sp+gauss()*.8,vy-si*sp+gauss()*.8,0,.07+R()*.09,(.14+R()*.12)*k*fl,1.6,0,.6)}
+   if(R()<.7)emit(T_FLAME,wx-co*.5,wy-si*.5,.4,vx-co*7+gauss(),vy-si*7+gauss(),.5,.12+R()*.1,.2*k,-.3,0,.5);
+   if(R()<.15)emit(T_SPARK,wx,wy,.3,vx-co*(10+R()*8)+gauss()*3,vy-si*(10+R()*8)+gauss()*3,1+R()*2,.25,.05,0,0,1)}
+  if(R()<.25)emit(T_MIST,veh.x-co*(hl+2),veh.y-si*(hl+2),.6,vx*.3-co*3,vy*.3-si*3,.4,.5,.5,1.5,0,.08)},
+ backfire(veh,big){if(!veh||!ok(veh.x))return;const a=veh.a||0,co=Math.cos(a),si=Math.sin(a),ex=exhaustsOf(veh),k=big?1.5:1;
+  let vx=0,vy=0;try{if(veh.body){const lv=veh.body.getLinearVelocity();vx=lv.x;vy=lv.y}}catch(_){}
+  for(const e of ex){const wx=veh.x+co*e.x-si*e.y,wy=veh.y+si*e.x+co*e.y;bfire.push({x:wx,y:wy,a:a+Math.PI+gauss()*.15,l:(1.1+R()*.6)*k,w:.3*k,t:0,d:.14+.06*k});if(bfire.length>16)bfire.shift();flashes.push({x:wx-co*.6,y:wy-si*.6,t:0,d:.09+.05*k,r:5*k,c:'#ffb050'});
+   if(!inV(wx,wy,10))continue;for(let i=0;i<5*k;i++){const sp=5+R()*7;emit(T_FLAME,wx,wy,.35,vx-co*sp+gauss()*1.5,vy-si*sp+gauss()*1.5,.3,.1+R()*.12,(.22+R()*.2)*k,.6,0,.9)}
+   for(let i=0;i<2*k;i++)emit(T_CORE,wx-co*.2,wy-si*.2,.35,vx-co*4,vy-si*4,.2,.07,.2*k,.8,0,1);
+   for(let i=0;i<3*k;i++)emit(T_SPARK,wx,wy,.3,vx-co*(8+R()*10)+gauss()*4,vy-si*(8+R()*10)+gauss()*4,1+R()*2,.2+R()*.2,.05,0,0,1);
+   emit(T_SMOKE,wx-co*.8,wy-si*.8,.3,vx*.4-co*2,vy*.4-si*2,.5,1.2,.25,.7,5,.25)}},
+ fireworks(x,y,n){if(!ok(x)||!ok(y))return;n=cl(n==null?5:n|0,1,14);for(let i=0;i<n;i++)rockets.push({x:x+gauss()*6,y:y+gauss()*6,z:0,vx:gauss()*1.5,vy:gauss()*1.5,vz:24+R()*12,delay:i*(.18+R()*.35),col:(R()*8)|0,col2:(R()*8)|0,kind:(R()*3)|0,t:0});
+  if(rockets.length>60)rockets.splice(0,rockets.length-60)},
+ confetti(n){if(W.render&&W.render.confetti)W.render.confetti(n)},
+ speedLines(k){if(W.render){W.render._sl=cl(+k||0,0,1.5);W.render._slT=.25}},
+ heat(x,y,r){if(!inV(x,y,10)||budget()>.5)return;r=cl(r||1,.3,4);if(R()<.4)emit(T_MIST,x+gauss()*r*.5,y+gauss()*r*.5,.3,gauss()*.3,gauss()*.3,.6,.5,.3*r,.6,0,.05)},
+ gravel(x,y,dx,dy,n){if(!inV(x,y,15))return;n=cl(n==null?4:n|0,0,24);if(budget()>.6)n=n>>1;dx=+dx||0;dy=+dy||0;const c1=palette('#8a7a62'),c2=palette('#6b5d4a');
+  for(let i=0;i<n;i++){const sp=.5+R();emit(T_DEBRIS,x+gauss()*.2,y+gauss()*.2,.1,dx*sp+gauss()*2,dy*sp+gauss()*2,1+R()*2.5,1.5,.04+R()*.06,0,i&1?c1:c2,1)}
+  for(let i=0;i<Math.max(1,n>>1);i++)emit(T_DUST,x+gauss()*.4,y+gauss()*.4,.1,dx*.2+gauss(),dy*.2+gauss(),.3,1.5+R()*1.5,.45+R()*.4,1.3,0,.4)},
+ cones(x,y,dx,dy){if(!inV(x,y,15))return;dx=+dx||0;dy=+dy||0;const c1=palette('#ff6a1a'),c2=palette('#f2f2f2');for(let i=0;i<7;i++){const a=R()*TAU,sp=1+R()*4;emit(T_DEBRIS,x,y,.3,dx*.4+Math.cos(a)*sp,dy*.4+Math.sin(a)*sp,2+R()*3,3,.08+R()*.12,0,i%3?c1:c2,1)}},
+ tireBits(x,y,dx,dy,n){if(!inV(x,y,15))return;n=cl(n==null?5:n|0,0,20);dx=+dx||0;dy=+dy||0;const c1=palette('#1c1c1c'),c2=palette('#2e2e2e');for(let i=0;i<n;i++){const a=R()*TAU,sp=1+R()*4;emit(T_DEBRIS,x,y,.3,dx*.5+Math.cos(a)*sp,dy*.5+Math.sin(a)*sp,1+R()*3,4,.06+R()*.1,0,i&1?c1:c2,1)}},
+ flash(x,y,r,col,d){if(ok(x)&&ok(y))flashes.push({x,y,t:0,d:d||.12,r:r||8,c:col||'#ffffff'})},
+ ambient(){return ambient()},
+ _lightSpr:lightSpr,
+ _drawTireSmoke(c){drawTireSmoke(c)},
  wind:FXS.wind,
  types(){const o=new Array(NT).fill(0);for(let i=0;i<NP;i++)o[pt[i]]++;return o},
  stats(){return{parts:NP,max:MAXP,fires:fires.length,booms:booms.length,plumes:plumes.length,chunks:chunks.size,puddles:puddles.length,voices:A_live.length,engines:engHandles.length}},
@@ -440,7 +530,7 @@ function horn(veh){if(!veh)return;if(!aOk())return;const type=veh.type||'personb
  hornOne(veh.x,veh.y,type,.25+R()*.3)}
 function play(name,x,y){if(!aOk())return;const f=SOUNDS[name];if(!f){if(name)crash(.4,x,y,name);return}const pos=ok(x)&&ok(y);const ch=chain(pos?x:null,pos?y:null,SVOL[name]||.6,SDUR[name]||.8,.12);if(!ch)return;f(ch.n,AC.currentTime+.005)}
 
-function updAudio(dt){if(!E.A.ok)return;if(!built)buildAudio();if(!built)return;const t=AC.currentTime,P=W.player;
+function updAudio(dt){if(!E.A.ok)return;if(W.sfx!==FX_SFX&&!engHandles.length&&!tireN&&!scrapeN&&!sirens.size&&!(hornV&&AC&&AC.currentTime<hornV.until)){if(built&&amb){for(const ev of engVoices)poff(ev.v);poff(amb.traffic);poff(amb.hiss);poff(amb.rain);poff(amb.fireV)}return}if(!built)buildAudio();if(!built)return;const t=AC.currentTime,P=W.player;
  // motorer: spilleren først, så de nærmeste
  const cand=[];for(let i=engHandles.length-1;i>=0;i--){const h=engHandles[i],v=h.veh;if(!v||v._dead||v.wrecked){h.dead=true;engHandles.splice(i,1);continue}if(E.rt-h.t>.5||!ok(v.x))continue;
   const d=Math.hypot(v.x-W.cam.x,v.y-W.cam.y);if(d>110)continue;h._p=(P&&v===P.veh)?-1:d;cand.push(h)}
@@ -463,7 +553,7 @@ function updAudio(dt){if(!E.A.ok)return;if(!built)buildAudio();if(!built)return;
   sv.o.frequency.setTargetAtTime(f*dp,t,v.type==='politibil'||!v.type?.03:.008);sv.o2.frequency.setTargetAtTime(f*dp*.5,t,.01)});
  // spillerens tut (holdes mens H/TUT holdes)
  if(hornV){const pv=P&&P.mode==='car'?P.veh:null,on=pv&&(W.input.horn||t<hornV.until);if(on){pset(hornV.v,pv.x,pv.y,.5,.012)}else poff(hornV.v,.03)}
- updAmbience(dt,t)}
+ if(W.sfx===FX_SFX)updAmbience(dt,t)}
 function updAmbience(dt,t){if(!amb)return;const dl=W.daylight(),night=1-dl,rain=W.weather?W.weather.rain||0:0,cx=W.cam.x,cy=W.cam.y,k=W.blockAt(cx,cy),d=k?k.d:'res';
  const urb=d==='downtown'?1:d==='industry'?.8:d==='res'?.55:.25;
  pset(amb.traffic,null,null,(.05+.09*dl)*urb,.5);pset(amb.hiss,null,null,(.02+.03*dl)*urb+.01,.5);pset(amb.rain,null,null,rain*.16,.4);
@@ -479,7 +569,7 @@ function updAmbience(dt,t){if(!amb)return;const dl=W.daylight(),night=1-dl,rain=
  // fjern hund / tut i det fjerne (sjeldent)
  if(t>amb.nextDist){amb.nextDist=t+12+R()*25;if(dl>.4&&urb>.5&&R()<.5)hornOne(cx+gauss()*80,cy+gauss()*80,W.pick?W.pick(['personbil','varebil','buss']):'personbil',.2+R()*.3);else if(nat&&R()<.4)play('dog',cx+gauss()*60,cy+gauss()*60)}}
 
-W.sfx={crash,scrape,explosion:explosionSnd,glass(x,y){if(!aOk())return;const ch=chain(x,y,.8,.9,.15);if(ch)glassSnd(ch.n,AC.currentTime+.005,.8)},horn,siren,play,engine,tire,
+const FX_SFX=W.sfx={crash,scrape,explosion:explosionSnd,glass(x,y){if(!aOk())return;const ch=chain(x,y,.8,.9,.15);if(ch)glassSnd(ch.n,AC.currentTime+.005,.8)},horn,siren,play,engine,tire,
  tone(o,x,y){if(!aOk())return;const ch=chain(x,y,1,(o&&o.d||.3)+.1,.1);if(ch){o=Object.assign({t:AC.currentTime},o);O(ch.n,o)}}};
 
 /* =====================================================================
@@ -501,7 +591,9 @@ let LC=null,LX=null;const LM=24,LS=.5;
 const C_NIGHT=[30,40,84],C_DUSK=[250,158,110],C_DAWN=[230,170,178],C_DAY=[255,255,255];
 function ambient(){const dl=W.daylight(),h=W.clock%24,D=h<12?C_DAWN:C_DUSK,rain=W.weather?W.weather.rain||0:0;let a,b,t;
  if(dl>=.5){a=D;b=C_DAY;t=(dl-.5)*2;t=t*t*(3-2*t)}else{a=C_NIGHT;b=D;t=dl*2;t=t*t}
- const o=FXS.amb;for(let i=0;i<3;i++)o[i]=a[i]+(b[i]-a[i])*t;if(rain>0){o[0]*=1-.24*rain;o[1]*=1-.19*rain;o[2]*=1-.1*rain}return o}
+ const o=FXS.amb;for(let i=0;i<3;i++)o[i]=a[i]+(b[i]-a[i])*t;
+ // gylden time: lav sol gir varmere lys selv før skumringen
+ const su=W.sun;if(su&&su.warm>0&&su.k>0&&dl>.3){const w=su.warm*su.k*Math.min(1,(dl-.3)*2);o[1]*=1-.13*w;o[2]*=1-.3*w}if(rain>0){o[0]*=1-.24*rain;o[1]*=1-.19*rain;o[2]*=1-.1*rain}return o}
 function drawLight(c){const am=ambient(),dark=1-(am[0]*.3+am[1]*.59+am[2]*.11)/255;FXS.dark=dark;const rain=W.weather?W.weather.rain||0:0,wet=W.weather?W.weather.wet||0:0;
  const rdt=Math.min(.05,Math.max(0,E.rt-FXS.lastRT));FXS.lastRT=E.rt;
  if(dark>.004){const w=Math.ceil((E.W+2*LM)*LS),h=Math.ceil((E.H+2*LM)*LS);if(!LC){LC=mk(w,h);LX=LC.getContext('2d')}if(LC.width!==w||LC.height!==h){LC.width=w;LC.height=h}
@@ -510,6 +602,7 @@ function drawLight(c){const am=ambient(),dark=1-(am[0]*.3+am[1]*.59+am[2]*.11)/2
   const L=W.lights;for(let i=0;i<L.length;i++){const l=L[i];if(!ok(l.x)||!ok(l.y))continue;const sx=(l.x-cx)*z+ox,sy=(l.y-cy)*z+oy,la=l.a==null?1:l.a;
    if(l.cone){const cn=l.cone,len=(cn.len||16)*z;if(sx>-len&&sx<w+len&&sy>-len&&sy<h+len){const an=cn.a||0,spd=cl(cn.spread||.4,.05,1.2),hh=len*Math.tan(spd)/(2*CONE_TB);const co=Math.cos(an),si=Math.sin(an),cs=coneSpr(l.c);x.setTransform(co,si,-si,co,sx,sy);for(let k=Math.min(2,la*boost*1.3);k>.02;k-=1){x.globalAlpha=Math.min(1,k);x.drawImage(cs,0,-hh,len,hh*2)}x.setTransform(1,0,0,1,0,0)}}
    const r=(l.r||0)*z*(l.cone?.12:1);if(r<.7||sx<-r||sx>w+r||sy<-r||sy>h+r)continue;const ls=lightSpr(l.c);for(let k=Math.min(2,la*boost);k>.02;k-=1){x.globalAlpha=Math.min(1,k);x.drawImage(ls,sx-r,sy-r,r*2,r*2)}}
+  if(W.render&&W.render.bakeLM){try{W.render.bakeLM(x,w,h)}catch(e){}}
   c.save();c.globalCompositeOperation='multiply';c.globalAlpha=1;c.drawImage(LC,-LM,-LM,E.W+2*LM,E.H+2*LM);
   // bloom og våte refleksjoner
   // bloom og våte refleksjoner: få, små sprites rett på hovedlerretet (billigere enn et fullskjermlag)
@@ -518,7 +611,16 @@ function drawLight(c){const am=ambient(),dark=1-(am[0]*.3+am[1]*.59+am[2]*.11)/2
    const sx=(l.x-cx)*Z+ox2,sy=(l.y-cy)*Z+oy2,r=l.r*Z;if(sx<-r||sx>E.W+r||sy<-r||sy>E.H+r)continue;const la=Math.min(1.2,l.a==null?1:l.a),ls=lightSpr(l.c);
    if(bl){const rr=r*(bl>=1?.42:.2);c.globalAlpha=Math.min(1,la*(.2+dark*.35)*bl);c.drawImage(ls,sx-rr,sy-rr,rr*2,rr*2)}else if(hz){const rr=r*.28;c.globalAlpha=la*dark*.22;c.drawImage(ls,sx-rr,sy-rr,rr*2,rr*2)}
    if(rf){c.globalAlpha=Math.min(1,la*refl*dark*.5);c.drawImage(ls,sx-r*.13,sy-r*.05,r*.26,r*1.5)}}
+  // små lys (baklys, bremselys, signaler, vinduer): glød og en kjerne som lyser over mørket
+  if(dark>.2){for(let i=0;i<L.length;i++){const l=L[i];if(!ok(l.x)||l.cone||!(l.r<4.5))continue;const sx=(l.x-cx)*Z+ox2,sy=(l.y-cy)*Z+oy2,r=Math.max(3,l.r*Z*.75);if(sx<-r||sx>E.W+r||sy<-r||sy>E.H+r)continue;
+    const la=Math.min(1.2,l.a==null?1:l.a);c.globalAlpha=Math.min(1,la*dark*1.1);c.drawImage(lightSpr(l.c),sx-r,sy-r,r*2,r*2)}}
+  // frontlys: refleks på asfalten rett foran lyktene og en hvit kjerne
+  if(dark>.25){for(let i=0;i<L.length;i++){const l=L[i];if(!l.cone||!ok(l.x))continue;const sx=(l.x-cx)*Z+ox2,sy=(l.y-cy)*Z+oy2,an=l.cone.a||0,co=Math.cos(an),si=Math.sin(an),r=2.2*Z;if(sx<-60||sx>E.W+60||sy<-60||sy>E.H+60)continue;
+    const la=Math.min(1,l.a==null?1:l.a);c.globalAlpha=la*dark*.5;c.drawImage(lightSpr('#fff2d8'),sx+co*r*1.4-r*1.5,sy+si*r*1.4-r*1.5,r*3,r*3);c.globalAlpha=la*dark*.8;c.drawImage(lightSpr('#ffffff'),sx-r*.35,sy-r*.35,r*.7,r*.7)}}
   c.restore()}
+ // dagslys: sterke lys (nitro, eksplosjoner, blink) lyser opp bakken også om dagen (additivt)
+ if(dark<.5){const L=W.lights,Z=W.cam.z,cx=W.cam.x,cy=W.cam.y;let s0=false;for(let i=0;i<L.length;i++){const l=L[i];if(!l.day||!ok(l.x))continue;const sx=(l.x-cx)*Z+E.W/2,sy=(l.y-cy)*Z+E.H/2,r=l.r*Z*.6;if(sx<-r||sx>E.W+r||sy<-r||sy>E.H+r)continue;
+   if(!s0){c.save();c.globalCompositeOperation='lighter';s0=true}c.globalAlpha=Math.min(1,(l.a==null?1:l.a)*l.day*.42*(1-dark));c.drawImage(lightSpr(l.c),sx-r,sy-r,r*2,r*2)}if(s0)c.restore()}
  if(rain>.02)drawRain(c,rain,rdt,dark)}
 function drawRain(c,rain,rdt,dark){const W2=E.W,H2=E.H,n=Math.round(drops.length*rain),wx=.18+FXS.wind.x*.03;c.save();c.globalCompositeOperation='source-over';
  c.strokeStyle=dark>.4?'rgba(150,170,205,.38)':'rgba(205,218,235,.42)';c.lineWidth=1;c.beginPath();
@@ -533,16 +635,16 @@ function updWind(){const t=W.t,a=.4+Math.sin(t*.031)*.7+Math.sin(t*.0137)*.5,s=1
 function lampFallback(){lampChk-=1/60;if(lampChk<=0){lampChk=1;lampProps=W.props.some(p=>p.type==='lykt')||!!W.spawnVehicle}if(lampProps)return;const dl=W.daylight();if(dl>.85)return;const v=W.cam.view;
  for(const s of lampSpots){if(s.x<v.x0-12||s.x>v.x1+12||s.y<v.y0-12||s.y>v.y1+12)continue;W.light(s.x,s.y,9,'#ffd7a0',.7*(1-dl),{bloom:.5})}}
 W.mods.push({name:'fx',order:10,
- init(){W.fx.clear();for(const ev of engVoices)ev.h=null;engHandles.length=0;sirens.clear();tireN=0;scrapeN=0;
+ init(){W.fx.clear();rockets.length=0;bfire.length=0;jetN=0;flashes.length=0;rings.length=0;for(const ev of engVoices)ev.h=null;engHandles.length=0;sirens.clear();tireN=0;scrapeN=0;
   const w0=W.weather||{};W.weather={rain:0,wet:0,target:0,auto:!!(W.settings&&W.settings.rain),_hr:Math.floor(W.clock)};
   lampSpots=(W.propSpots||[]).filter(s=>s.type==='lykt');lampChk=0;
   if(W.explode===_coreExplode)W.explode=function(x,y,power){W.event('explosion',x,y,(power||1)*8,{power:power||1});W.fx.explosion(x,y,power);W.sfx.explosion(x,y,power)}},
- update(dt){FXS.frame++;updWind();updWeather(dt);updFires(dt);updBooms(dt);updParts(dt);for(let i=puddles.length-1;i>=0;i--){const p=puddles[i];p.life-=dt*(W.weather&&W.weather.rain>.2?.2:1);if(p.life<=0)puddles.splice(i,1)}
+ update(dt){FXS.frame++;updWind();updWeather(dt);updFires(dt);updBooms(dt);try{onEvents();updRockets(dt);updFlashes(dt);autoDust(dt)}catch(e){console.error(e)}updParts(dt);for(let i=puddles.length-1;i>=0;i--){const p=puddles[i];p.life-=dt*(W.weather&&W.weather.rain>.2?.2:1);if(p.life<=0)puddles.splice(i,1)}
   fadeDecals(dt);lampFallback();try{updAudio(dt)}catch(e){console.warn('fx audio',e)}},
  contact(info){if(W.spawnVehicle||info.sensor)return;const a=info.a,b=info.b;if((a&&a.kind==='building')||(b&&b.kind==='building')){if(info.imp>.6){W.sfx.crash(info.imp*500,info.x,info.y,'stone');W.fx.dust(info.x,info.y,3)}}},
  drawDecal(c){drawDecals(c)},
  drawMid(c){drawPartsMid(c)},
- drawHigh(c){drawPartsHigh(c);drawBooms(c)},
+ drawHigh(c){if(!W.render)drawTireSmoke(c);drawPartsHigh(c);drawJets(c);drawBooms(c);drawRings(c)},
  drawLight(c){drawLight(c)}
 });
 })();

@@ -1,0 +1,324 @@
+/* ===== SVING – gatekamp: render.js (Agent GRAFIKK) =====
+   Sol og skygger (bygninger, biler, trær, lykter, sperringer), lys etter mørket (vinduer, lens flare),
+   etterbehandling (bloom i flere skalaer, fargegradering per tid på døgnet, vignett, fartsuskarphet,
+   kromatisk aberrasjon via WebGL på 'høy' med 2D-reserve), fartslinjer og konfetti i skjermrom,
+   automatisk kvalitetsvalg. Pakker inn W.drawBuildings (destruction.js beholder all skadevisning).
+   API: se notes/race-api.md (GRAFIKK). */
+(function(){
+'use strict';
+const TAU=Math.PI*2,cl=(v,a,b)=>v<a?a:v>b?b:v,ok=v=>typeof v==='number'&&v===v&&v!==Infinity&&v!==-Infinity,
+ sstep=(a,b,x)=>{x=cl((x-a)/(b-a),0,1);return x*x*(3-2*x)},lerp=(a,b,t)=>a+(b-a)*t;
+function mk(w,h){const c=document.createElement('canvas');c.width=Math.max(1,w|0);c.height=Math.max(1,(h==null?w:h)|0);return c}
+
+/* =====================================================================
+   KVALITET
+   ===================================================================== */
+const QS={
+ 'høy':  {sh:.5, small:1,bloom:2,blur:3,grade:2,flare:1,gl:1,win:1,ao:1},
+ medium: {sh:.3,small:1,bloom:1,blur:0,grade:1,flare:1,gl:0,win:1,ao:1},
+ lav:    {direct:1,sh:.25,small:0,bloom:0,blur:0,grade:0,flare:0,gl:0,win:1,ao:0}};
+const ORDER=['lav','medium','høy'];
+let saved=null;try{saved=localStorage.getItem('sving_quality')}catch(e){}
+const RS={_q:saved&&QS[saved]?saved:'høy',auto:!(saved&&QS[saved]),post:{bloom:1,grade:1,vignette:1,ca:1,blur:1},carShadows:true,drawRamps:false,
+ dbg:{},stats:{ft:16.7,shadow:0,post:0,win:0,casters:0,gl:false,glFail:''},
+ _bb:0,_bbT:0,_sl:0,_slT:0,_ceil:2,_slowT:0,_fastT:0,_last:0};
+Object.defineProperty(RS,'quality',{get(){return RS._q},set(q){RS.setQuality(q)},enumerable:true});
+RS.setQuality=function(q){if(q==='auto'){RS.auto=true;RS._ceil=2;try{localStorage.removeItem('sving_quality')}catch(e){}return}
+ if(!QS[q])return;RS._q=q;RS.auto=false;try{localStorage.setItem('sving_quality',q)}catch(e){}};
+RS.blurBoost=function(k,t){RS._bb=Math.max(RS._bb,cl(+k||0,0,1.5));RS._bbT=Math.max(RS._bbT,+t||.5)};
+const Q=()=>QS[RS._q]||QS['høy'];
+W.render=RS;
+// automatisk kvalitet: glattet bildetid (rAF-intervall). Ned ved varig treghet, forsiktig opp igjen.
+function autoQuality(){const now=performance.now(),d=now-(RS._last||now);RS._last=now;if(!(d>0&&d<250))return;
+ RS.stats.ft=RS.stats.ft*.95+d*.05;if(!RS.auto||E.mode!=='play')return;const ft=RS.stats.ft,i=ORDER.indexOf(RS._q);
+ if(ft>21){RS._slowT+=d;RS._fastT=0;if(RS._slowT>1800&&i>0){RS._q=ORDER[i-1];RS._ceil=Math.min(RS._ceil,i);RS._slowT=0;RS.stats.ft=16.7}}
+ else{RS._slowT=Math.max(0,RS._slowT-d*.5);if(ft<17.6){RS._fastT+=d;if(RS._fastT>9000&&i<ORDER.length-1&&i+1<RS._ceil+1&&i+1<=RS._ceil){RS._q=ORDER[i+1];RS._fastT=0}}else RS._fastT=0}}
+
+/* =====================================================================
+   SOL
+   ===================================================================== */
+const TIMES={dag:13.2,middag:13.2,morgen:8.2,formiddag:10.5,ettermiddag:16,skumring:18.55,solnedgang:18.55,kveld:19.9,natt:23.4,soloppgang:6.2};
+const SUN={a:-2.2,elev:.8,len:1,col:'#fff4e0',amb:[255,255,255],k:1,dir:{x:0,y:0},rgb:[255,244,224],warm:0,night:0,dusk:0,dawn:0};
+W.sun=SUN;
+function updSun(){const T=W.track;if(T){let h=null;if(ok(T.clock))h=T.clock;else if(T.time&&TIMES[T.time]!=null)h=TIMES[T.time];if(h!=null)W.clock=h}
+ const h=((W.clock%24)+24)%24,rise=5.4,set=19.7,u=(h-rise)/(set-rise);
+ const el=u>0&&u<1?Math.sin(Math.PI*u)*.92:0;
+ // sola går øst → sør → vest; skygger kastes motsatt vei (litt skrått så de ser best ut ovenfra)
+ const az=.15+Math.PI*cl(u,0,1)*1.0;SUN.a=az+Math.PI;SUN.elev=el;
+ SUN.len=el>.02?Math.min(5.2,1/Math.tan(Math.max(.17,el))):5.2;
+ const rain=W.weather?W.weather.rain||0:0;SUN.k=sstep(.0,.16,el)*(1-.7*rain);
+ SUN.dir.x=Math.cos(SUN.a)*SUN.len;SUN.dir.y=Math.sin(SUN.a)*SUN.len;
+ const warm=1-sstep(.12,.55,el);SUN.warm=warm;
+ const r=255,g=lerp(246,150,warm),b=lerp(232,80,warm);SUN.rgb[0]=r;SUN.rgb[1]=g|0;SUN.rgb[2]=b|0;SUN.col='rgb('+r+','+(g|0)+','+(b|0)+')';
+ const am=W.fx&&W.fx.ambient?W.fx.ambient():null;if(am){SUN.amb[0]=am[0];SUN.amb[1]=am[1];SUN.amb[2]=am[2]}
+ const dl=W.daylight?W.daylight():1;SUN.night=1-dl;SUN.dusk=h>=12?warm*(el>0?1:dl):0;SUN.dawn=h<12?warm*(el>0?1:dl):0}
+
+/* =====================================================================
+   SKYGGELAG (lavoppløst offscreen, verdenskoordinater)
+   ===================================================================== */
+function mkLayer(M){return{cv:null,x:null,M,s:.5,
+ begin(s){this.s=s;const M=this.M,w=Math.ceil((E.W+2*M)*s),h=Math.ceil((E.H+2*M)*s);if(!this.cv){this.cv=mk(w,h);this.x=this.cv.getContext('2d')}
+  if(this.cv.width!==w||this.cv.height!==h){this.cv.width=w;this.cv.height=h}const X=this.x;X.setTransform(1,0,0,1,0,0);X.globalAlpha=1;X.globalCompositeOperation='source-over';X.clearRect(0,0,w,h);
+  const k=W.cam.z*s;X.setTransform(k,0,0,k,(E.W/2+M)*s-W.cam.x*k,(E.H/2+M)*s-W.cam.y*k);return X},
+ end(c,a){const z=W.cam.z,M=this.M;c.globalAlpha=a;c.imageSmoothingEnabled=true;c.drawImage(this.cv,W.cam.x-(E.W/2+M)/z,W.cam.y-(E.H/2+M)/z,(E.W+2*M)/z,(E.H+2*M)/z);c.globalAlpha=1}}}
+const shL=mkLayer(40);
+RS.shadowMask=()=>shL;
+const PXs=new Float32Array(32),PYs=new Float32Array(32);
+// Sveip et konvekst polygon (PXs/PYs, n hjørner, positiv orientering) fra høyde z0 til z1 langs solretningen.
+function sweep(X,n,z0,z1){const ox=SUN.dir.x,oy=SUN.dir.y,ax=ox*z0,ay=oy*z0,bx=ox*z1,by=oy*z1,dx=bx-ax,dy=by-ay;
+ X.moveTo(PXs[0]+bx,PYs[0]+by);for(let i=1;i<n;i++)X.lineTo(PXs[i]+bx,PYs[i]+by);X.closePath();
+ if(z0>.05){X.moveTo(PXs[0]+ax,PYs[0]+ay);for(let i=1;i<n;i++)X.lineTo(PXs[i]+ax,PYs[i]+ay);X.closePath()}
+ for(let i=0;i<n;i++){const j=i+1===n?0:i+1,ex=PXs[j]-PXs[i],ey=PYs[j]-PYs[i];if(ex*dy-ey*dx>=0){X.moveTo(PXs[i]+ax,PYs[i]+ay);X.lineTo(PXs[j]+ax,PYs[j]+ay);X.lineTo(PXs[j]+bx,PYs[j]+by);X.lineTo(PXs[i]+bx,PYs[i]+by);X.closePath()}}}
+function rectPts(x0,y0,x1,y1){PXs[0]=x0;PYs[0]=y0;PXs[1]=x1;PYs[1]=y0;PXs[2]=x1;PYs[2]=y1;PXs[3]=x0;PYs[3]=y1;return 4}
+function boxPts(x,y,a,l,w){const c=Math.cos(a),s=Math.sin(a),hl=l/2,hw=w/2;
+ PXs[0]=x-c*hl+s*hw;PYs[0]=y-s*hl-c*hw;PXs[1]=x+c*hl+s*hw;PYs[1]=y+s*hl-c*hw;PXs[2]=x+c*hl-s*hw;PYs[2]=y+s*hl+c*hw;PXs[3]=x-c*hl-s*hw;PYs[3]=y-s*hl+c*hw;return 4}
+function bShadowH(b){if(b.ruined&&!b.collapsing)return b.rubH||1.5;let h=b.hgt||6;if(b.collapsing){const k=Math.min(1,b.colT||0);h*=Math.max(.05,1-k*k*1.2)}return h}
+const visB=[];
+/* Ett skyggelag per bilde (tegnes under bilene): bygninger, murer, biler, rekvisitter, registrerte kastere.
+   Biler som står i bygningsskygge mørknes etterpå (shadeCars) – billigere enn et eget lag over bilene. */
+function drawShadowLayer(c){const q=Q(),v=W.cam.view,L=SUN.len,mx=Math.abs(SUN.dir.x),my=Math.abs(SUN.dir.y),t0=performance.now();visB.length=0;let n=0;
+ if(SUN.k<.02||RS.dbg.big){fcN=0;RS._shA=0;return}
+ const direct=!!q.direct,a=SUN.k*(.5+.12*SUN.warm);RS._shA=direct?0:a;let X;if(direct){X=c;c.save();const sc=SHC();X.fillStyle=X.strokeStyle=sc.replace('rgb','rgba').replace(')',','+a.toFixed(3)+')')}else{X=shL.begin(q.sh);X.fillStyle='#000';X.strokeStyle='#000'}X.beginPath();
+ for(const b of W.buildings){const h=bShadowH(b),ex=mx*h+2,ey=my*h+2;if(b.x1+ex<v.x0||b.x0-ex>v.x1||b.y1+ey<v.y0||b.y0-ey>v.y1)continue;b._sh=h;visB.push(b);if(b.round)continue;n++;
+  const G=b.G;
+  if(G&&G.nb>0&&!b.ruined&&G.st){const nx=G.nx;for(let k=0;k<G.n;k++){if(G.st[k])continue;const i=k%nx,j=(k/nx)|0,x0=b.x0+i*G.cw,y0=b.y0+j*G.ch;rectPts(x0,y0,x0+G.cw,y0+G.ch);sweep(X,4,0,h*(G.hf?G.hf[k]:1))}}
+  else{rectPts(b.x0,b.y0,b.x1,b.y1);sweep(X,4,0,h)}}
+ if(W.propSpots&&q.small){for(const s of W.propSpots){if(s.type!=='mur'||s.broken)continue;const mxp=(s.x0+s.x1)/2,myp=(s.y0+s.y1)/2;if(!W.inView(mxp,myp,30))continue;const h=s.h||1,dx=SUN.dir.x*h,dy=SUN.dir.y*h,t2=(s.thick||.5)/2,hor=Math.abs(s.y1-s.y0)<Math.abs(s.x1-s.x0);
+  rectPts(Math.min(s.x0,s.x1)-(hor?0:t2),Math.min(s.y0,s.y1)-(hor?t2:0),Math.max(s.x0,s.x1)+(hor?0:t2),Math.max(s.y0,s.y1)+(hor?t2:0));sweep(X,4,0,h)}}
+ if(!RS.dbg.small){
+  for(const veh of W.vehicles){if(!veh.body||veh._dead||veh.inWater||veh.sunk)continue;const z=Math.max(0,veh.z||0),h=veh.h||(veh.len>7?3:1.45),r=veh.len+(h+z)*L;if(!W.inView(veh.x,veh.y,r))continue;
+   boxPts(veh.x,veh.y,veh.a||0,(veh.len||4.4)*.96,(veh.wid||1.9)*.94);sweep(X,4,z+.25,z+h);n++}
+  for(const r of W.props){if(r._dead||r.state==='gone'||r.shadow)continue;const t=r.type;if(t==='tre'||t==='lykt'||t==='signal'||t==='skilt')continue;if(!W.inView(r.x,r.y,8))continue;
+   const D=r.D||{},h=PROPH[t]!=null?PROPH[t]:r.h||1;if(D.bx){boxPts(r.x,r.y,r.a||0,t==='container'?r.w:D.bx[0],t==='container'?r.h:D.bx[1]);sweep(X,4,0,h);n++}
+   else if(t==='gjerde'){boxPts(r.x,r.y,r.a||0,r.len||2.4,.12);sweep(X,4,0,h);n++}
+   else if(D.r){const rr=D.r;boxPts(r.x,r.y,0,rr*1.8,rr*1.8);sweep(X,4,0,h);n++}}
+  for(const e of casters){if(e._dead){casters.delete(e);continue}const s=e.shadow;if(!s||!W.inView(e.x,e.y,(s.l||1)+(s.h||1)*L))continue;boxPts(e.x,e.y,e.a||0,s.l||1,s.w||1);sweep(X,4,s.z||0,(s.z||0)+(s.h||1));n++}
+  for(let i=0;i<fcN;i++){const o=frameCasters[i];boxPts(o.x,o.y,o.a,o.l,o.w);sweep(X,4,o.z,o.z+o.h);n++}}
+ X.fill();
+ // runde bygninger (tanker), trær (krone + stamme), lykter, skilt og signalmaster som streker
+ X.lineCap='round';
+ for(const b of visB){if(!b.round)continue;X.lineWidth=b.w;X.beginPath();X.moveTo(b.x,b.y);X.lineTo(b.x+SUN.dir.x*b._sh,b.y+SUN.dir.y*b._sh);X.stroke()}
+ if(!RS.dbg.small)for(const r of W.props){const t=r.type;if(r.state!=='ok'||(t!=='tre'&&t!=='lykt'&&t!=='signal'&&t!=='skilt'))continue;if(!W.inView(r.x,r.y,t==='tre'?26:18))continue;const dx=SUN.dir.x,dy=SUN.dir.y;n++;
+  if(t==='tre'){const sm=r.small,H=sm?5:7.5,R0=sm?1.5:2.6,sh=r.shakeT?Math.sin(W.t*30)*r.shakeT*.3:0;X.lineWidth=sm?.25:.4;X.beginPath();X.moveTo(r.x,r.y);X.lineTo(r.x+dx*H*.45,r.y+dy*H*.45);X.stroke();
+   X.lineWidth=R0*2;X.beginPath();X.moveTo(r.x+dx*H*.5+sh,r.y+dy*H*.5);X.lineTo(r.x+dx*H*.85+sh,r.y+dy*H*.85);X.stroke()}
+  else{const H=t==='lykt'?6.5:t==='signal'?4.2:2.6;X.lineWidth=t==='lykt'?.2:.16;X.beginPath();X.moveTo(r.x,r.y);X.lineTo(r.x+dx*H,r.y+dy*H);
+   if(t==='lykt'&&r.arm!=null){X.lineTo(r.x+dx*H+Math.cos(r.arm)*1.5,r.y+dy*H+Math.sin(r.arm)*1.5)}X.stroke();if(t==='skilt'){X.lineWidth=.7;X.beginPath();X.moveTo(r.x+dx*H*.85,r.y+dy*H*.85);X.lineTo(r.x+dx*H,r.y+dy*H);X.stroke()}}}
+ // farge: kald blå skygge om dagen, fiolett i skumring
+ if(direct){c.restore();RS._shDirA=a}else{RS._shDirA=0;const sx=shL.x;sx.setTransform(1,0,0,1,0,0);sx.globalCompositeOperation='source-in';sx.fillStyle=SHC();sx.fillRect(0,0,shL.cv.width,shL.cv.height);sx.globalCompositeOperation='source-over';
+ c.save();shL.end(c,a);c.restore()}fcN=0;
+ RS.stats.casters=n;RS.stats.shadow=RS.stats.shadow*.9+(performance.now()-t0)*.1}
+const SHC=()=>SUN.warm>.3?'rgb(34,18,58)':'rgb(12,22,48)';
+// biler (og andre store kastere) som står i skyggen av en bygning: mørkne bilen (0–3 prøvepunkter)
+function inBShadow(px,py,hc){const ox=SUN.dir.x,oy=SUN.dir.y;for(const b of visB){if(b.round)continue;const H=b._sh-hc;if(H<=.2)continue;const vx=ox*H,vy=oy*H;
+  let t0=0,t1=1;if(Math.abs(vx)<1e-6){if(px<b.x0||px>b.x1)continue}else{let a=(px-b.x1)/vx,c=(px-b.x0)/vx;if(a>c){const q=a;a=c;c=q}t0=Math.max(t0,a);t1=Math.min(t1,c)}
+  if(Math.abs(vy)<1e-6){if(py<b.y0||py>b.y1)continue}else{let a=(py-b.y1)/vy,c=(py-b.y0)/vy;if(a>c){const q=a;a=c;c=q}t0=Math.max(t0,a);t1=Math.min(t1,c)}
+  if(t0<=t1)return true}return false}
+function shadeCars(c){const shA=RS._shA||RS._shDirA;if(SUN.k<.02||!visB.length||!shA)return;let any=false;
+ for(const veh of W.vehicles){if(!veh.body||veh._dead||veh.inWater)continue;if(!W.inView(veh.x,veh.y,veh.len||5))continue;const a=veh.a||0,co=Math.cos(a),si=Math.sin(a),hl=(veh.len||4.4)*.38,hc=1.2+Math.max(0,veh.z||0);
+  const f=(inBShadow(veh.x+co*hl,veh.y+si*hl,hc)?1:0)+(inBShadow(veh.x,veh.y,hc)?1:0)+(inBShadow(veh.x-co*hl,veh.y-si*hl,hc)?1:0);if(!f)continue;
+  if(!any){c.save();c.fillStyle=SHC();any=true}c.globalAlpha=shA*.95*f/3;boxPts(veh.x,veh.y,a,(veh.len||4.4)*1.01,(veh.wid||1.9)*1.02);c.beginPath();c.moveTo(PXs[0],PYs[0]);c.lineTo(PXs[1],PYs[1]);c.lineTo(PXs[2],PYs[2]);c.lineTo(PXs[3],PYs[3]);c.closePath();c.fill()}
+ if(any)c.restore()}
+/* --- små kastere: registrering --- */
+const casters=new Set(),frameCasters=[];let fcN=0;
+W.shadowCaster=function(ent,on){if(!ent)return;if(on===false)casters.delete(ent);else casters.add(ent)};
+RS.shadow=function(x,y,a,l,w,h,z){if(!ok(x)||!ok(y))return;if(fcN>=200)return;let o=frameCasters[fcN];if(!o){o={};frameCasters[fcN]=o}o.x=x;o.y=y;o.a=a||0;o.l=l||1;o.w=w||1;o.h=h||1;o.z=z||0;fcN++};
+const PROPH={tonne:1,soppel:1,hydrant:.8,benk:.55,pall:.2,container:2.6,pumpe:1.9,trafo:2.2,busskur:2.6,postkasse:1.2,kjegle:.7,dekk:.9,dekkstabel:1.1,betong:.9,betongblokk:.9,sperring:1,gjerde:1.1,barriere:1,flagg:4,banner:3};
+let aoSpr=null;function mkAO(){const S=64,c=mk(S),x=c.getContext('2d'),g=x.createRadialGradient(S/2,S/2,0,S/2,S/2,S/2);g.addColorStop(0,'rgba(0,0,0,.85)');g.addColorStop(.55,'rgba(0,0,0,.5)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,S,S);return c}
+// kontaktskygge (AO) under biler – også om natta; hoppende biler uten skyggelag får en forskjøvet klatt
+function drawAO(c){if(!Q().ao&&SUN.k>.02)return;if(!aoSpr)aoSpr=mkAO();const sun=SUN.k>.02,lay=sun&&!RS.dbg.big;
+ c.save();const B=c.getTransform();for(const veh of W.vehicles){if(!veh.body||veh._dead||veh.inWater)continue;if(!W.inView(veh.x,veh.y,veh.len||5))continue;const z=Math.max(0,veh.z||0),k=1/(1+z*.6),l=(veh.len||4.4)*1.12*(1+z*.08),w=(veh.wid||1.9)*1.3*(1+z*.08),a=veh.a||0;
+  c.setTransform(B);c.globalAlpha=(lay?.5:.45)*k;c.translate(veh.x,veh.y);c.rotate(a);c.drawImage(aoSpr,-l/2,-w/2,l,w);
+  if(!lay&&z>.15&&sun){c.setTransform(B);c.globalAlpha=.3*k;c.translate(veh.x+SUN.dir.x*(z+.7),veh.y+SUN.dir.y*(z+.7));c.rotate(a);c.drawImage(aoSpr,-l/2,-w/2,l,w)}}
+ c.restore()}
+function drawSmallShadows(c){drawShadowLayer(c);drawAO(c)}
+
+/* =====================================================================
+   RAMPER (W.track.ramps) – 2.5D-kile med pilmerking
+   ===================================================================== */
+function drawRamps(c){const T=W.track;if(!T||!T.ramps||!T.ramps.length)return;W.rampsDrawn=!!RS.drawRamps;if(!RS.drawRamps){for(const r of T.ramps){if(!ok(r.x))continue;const a=r.a||0,l=r.len||8;RS.shadow(r.x+Math.cos(a)*l*.25,r.y+Math.sin(a)*l*.25,a,l*.5,r.w||5,(r.h||1.2)*.8,0)}return}const K=W.PERS,CX=W.cam.x,CY=W.cam.y;
+ for(const r of T.ramps){if(!ok(r.x)||!W.inView(r.x,r.y,(r.len||8)+4))continue;const a=r.a||0,l=r.len||8,w=r.w||5,h=r.h||1.2,co=Math.cos(a),si=Math.sin(a),hl=l/2,hw=w/2;
+  // hjørner: bak (bakkenivå) og front (topp i høyde h)
+  const bx0=r.x-co*hl+si*hw,by0=r.y-si*hl-co*hw,bx1=r.x-co*hl-si*hw,by1=r.y-si*hl+co*hw,fx0=r.x+co*hl+si*hw,fy0=r.y+si*hl-co*hw,fx1=r.x+co*hl-si*hw,fy1=r.y+si*hl+co*hw;
+  const P=(x,y,z)=>[x+(x-CX)*z*K,y+(y-CY)*z*K],t0=P(fx0,fy0,h),t1=P(fx1,fy1,h);
+  c.fillStyle='#3a3530';c.beginPath();c.moveTo(fx0,fy0);c.lineTo(fx1,fy1);c.lineTo(t1[0],t1[1]);c.lineTo(t0[0],t0[1]);c.closePath();c.fill();
+  c.fillStyle='#5b5650';c.beginPath();c.moveTo(bx0,by0);c.lineTo(t0[0],t0[1]);c.lineTo(fx0,fy0);c.closePath();c.fill();c.beginPath();c.moveTo(bx1,by1);c.lineTo(t1[0],t1[1]);c.lineTo(fx1,fy1);c.closePath();c.fill();
+  const g=c.createLinearGradient(r.x-co*hl,r.y-si*hl,(t0[0]+t1[0])/2,(t0[1]+t1[1])/2);g.addColorStop(0,'#6d6a66');g.addColorStop(1,'#a9a49a');c.fillStyle=g;
+  c.beginPath();c.moveTo(bx0,by0);c.lineTo(bx1,by1);c.lineTo(t1[0],t1[1]);c.lineTo(t0[0],t0[1]);c.closePath();c.fill();
+  // gul/svarte striper og piler
+  c.save();c.globalAlpha=.85;c.strokeStyle='#ffcf33';c.lineWidth=.22;for(let k=1;k<4;k++){const u=k/4,cx=lerp(r.x-co*hl,(t0[0]+t1[0])/2,u),cy=lerp(r.y-si*hl,(t0[1]+t1[1])/2,u),ww=hw*.55;c.beginPath();c.moveTo(cx+si*ww-co*.8,cy-co*ww-si*.8);c.lineTo(cx+co*.3,cy+si*.3);c.lineTo(cx-si*ww-co*.8,cy+co*ww-si*.8);c.stroke()}c.restore();
+  c.fillStyle='#ffcf33';c.beginPath();c.moveTo(t0[0],t0[1]);c.lineTo(t1[0],t1[1]);c.lineTo(lerp(t1[0],fx1,.25),lerp(t1[1],fy1,.25));c.lineTo(lerp(t0[0],fx0,.25),lerp(t0[1],fy0,.25));c.closePath();c.fill();
+  RS.shadow(r.x+co*hl*.5,r.y+si*hl*.5,a,l*.5,w,h*.8,0)}}
+
+/* =====================================================================
+   VINDUSLYS OM NATTA (etter mørket – additivt) – samme rutenett som destruction.js
+   ===================================================================== */
+function drawWindowsLit(c){const night=SUN.night;if(night<.3||!Q().win)return;const t0=performance.now(),v=W.cam.view,K=W.PERS,CX=W.cam.x,CY=W.cam.y,z=W.cam.z;
+ c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);c.translate(E.W/2+E.sx,E.H/2+E.sy);c.rotate(E.sr);c.translate(-E.W/2,-E.H/2);c.translate(E.W/2,E.H/2);c.scale(z,z);c.translate(-CX,-CY);
+ c.globalCompositeOperation='lighter';const a1=Math.min(1,(night-.3)*1.6);
+ const PX=(x,h)=>x+(x-CX)*h*K,PY=(y,h)=>y+(y-CY)*h*K;
+ c.beginPath();let n=0;
+ for(const b of W.buildings){if(b.ruined||b.collapsing||b.round||b.power===false||(b.burning||0)>.05)continue;if(b.x1<v.x0-30||b.x0>v.x1+30||b.y1<v.y0-30||b.y0>v.y1+30)continue;const h=b.hgt;if(h<=5)continue;if(b.hp<b.hpMax*.75)continue;
+  const fl=Math.floor(h/3.2);const gnx=b.gnx||Math.max(1,Math.round(b.w/3.5)),gny=b.gny||Math.max(1,Math.round(b.h/3.5));
+  const face=(ax,ay,bx,by,ncol)=>{const mx=(ax+bx)/2,my=(ay+by)/2,proj=Math.hypot(PX(mx,h)-mx,PY(my,h)-my)/(h/3.2);if(proj<.45)return;const ew=Math.abs(ax-bx)<.01,colW=Math.hypot(bx-ax,by-ay)/ncol,ws=Math.min(1,colW*.42),wh=Math.min(.8,proj*.55),WW=(ew?wh:ws)*1.25,WH=(ew?ws:wh)*1.25;
+   for(let f=0;f<fl;f++){const hh=(f+.55)*3.2*(h/(fl*3.2));if(hh<.4||hh>h-.4)continue;for(let q=0;q<ncol;q++){const rnd1=((b.id*31+f*7+q*13)%10)/10;if(!(rnd1<.45+(b.res?.2:0)))continue;const u=(q+.5)/ncol,X=PX(lerp(ax,bx,u),hh),Y=PY(lerp(ay,by,u),hh);c.rect(X-WW/2,Y-WH/2,WW,WH);n++}}};
+  if(CY>b.y1)face(b.x0,b.y1,b.x1,b.y1,gnx);else if(CY<b.y0)face(b.x0,b.y0,b.x1,b.y0,gnx);
+  if(CX>b.x1)face(b.x1,b.y0,b.x1,b.y1,gny);else if(CX<b.x0)face(b.x0,b.y0,b.x0,b.y1,gny)}
+ if(n){c.fillStyle='rgba(255,176,92,'+((Q().bloom>=2?.18:.28)*a1).toFixed(3)+')';c.fill()}
+ c.restore();RS.stats.win=RS.stats.win*.9+(performance.now()-t0)*.1;RS.stats.windows=n}
+
+/* =====================================================================
+   LENS FLARE OG LYSSTREKER (skjermrom)
+   ===================================================================== */
+let streakSpr=null,ghostSpr=null,ringSpr=null;
+function mkFlareSpr(){const S=128;streakSpr=mk(S,16);let x=streakSpr.getContext('2d'),g=x.createLinearGradient(0,0,S,0);g.addColorStop(0,'rgba(255,255,255,0)');g.addColorStop(.5,'rgba(255,255,255,1)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,S,16);
+ x.globalCompositeOperation='destination-in';g=x.createLinearGradient(0,0,0,16);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(.5,'rgba(0,0,0,1)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,S,16);
+ ghostSpr=mk(64);x=ghostSpr.getContext('2d');g=x.createRadialGradient(32,32,0,32,32,32);g.addColorStop(0,'rgba(255,255,255,.0)');g.addColorStop(.6,'rgba(255,255,255,.25)');g.addColorStop(.85,'rgba(255,255,255,.55)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,64,64);
+ ringSpr=mk(64);x=ringSpr.getContext('2d');g=x.createRadialGradient(32,32,0,32,32,32);g.addColorStop(0,'rgba(255,255,255,.7)');g.addColorStop(.25,'rgba(255,255,255,.25)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,64,64)}
+const _tint=new Map();function tinted(spr,col){const k=col;let m=_tint.get(spr);if(!m){m=new Map();_tint.set(spr,m)}let s=m.get(k);if(s)return s;s=mk(spr.width,spr.height);const x=s.getContext('2d');x.drawImage(spr,0,0);x.globalCompositeOperation='source-in';x.fillStyle=col;x.fillRect(0,0,s.width,s.height);if(m.size>40)m.clear();m.set(k,s);return s}
+const flareL=[];
+function drawFlares(c){const q=Q();if(!q.flare)return;if(!streakSpr)mkFlareSpr();const night=SUN.night,L=W.lights,Z=W.cam.z,cx=E.W/2,cy=E.H/2;flareL.length=0;
+ for(let i=0;i<L.length;i++){const l=L[i];if(!ok(l.x)||!ok(l.y))continue;const la=l.a==null?1:l.a;let s=0;
+  if(l.flare)s=+l.flare*la;else if(l.bloom>=1&&l.r>=12)s=la*.35*(.35+night);else if(l.cone&&night>.3)s=la*.22;
+  if(s<.08)continue;const sx=(l.x-W.cam.x)*Z+cx,sy=(l.y-W.cam.y)*Z+cy;if(sx<-40||sx>E.W+40||sy<-40||sy>E.H+40)continue;flareL.push({sx,sy,s,c:l.c,r:l.r,ghost:!!l.flare||l.bloom>=1})}
+ if(!flareL.length)return;flareL.sort((a,b)=>b.s-a.s);const N=Math.min(flareL.length,10);
+ c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);c.globalCompositeOperation='lighter';
+ for(let i=0;i<N;i++){const f=flareL[i],len=Math.min(E.W*.9,(40+f.r*Z*.9)*(.6+f.s)),st=tinted(streakSpr,f.c);
+  c.globalAlpha=Math.min(.4,f.s*.32);c.drawImage(st,f.sx-len/2,f.sy-len*.018-2,len,len*.036+4);
+  c.globalAlpha=Math.min(.3,f.s*.22);const rr=5+f.s*10;c.drawImage(tinted(ringSpr,f.c),f.sx-rr,f.sy-rr,rr*2,rr*2);
+  if(f.ghost&&i<4){const dx=cx-f.sx,dy=cy-f.sy;for(const [t,sz,al,col] of GH){const gx=f.sx+dx*t,gy=f.sy+dy*t,g=sz*(20+f.s*30);c.globalAlpha=Math.min(.35,f.s*al);c.drawImage(tinted(ghostSpr,col),gx-g,gy-g,g*2,g*2)}}}
+ c.restore()}
+const GH=[[.6,.5,.22,'#8fb8ff'],[1.25,.8,.14,'#ffb070'],[1.7,.35,.2,'#b0ff9a'],[2.1,1.2,.08,'#c890ff']];
+
+/* =====================================================================
+   ETTERBEHANDLING – 2D (bloom i tre skalaer, gradering, vignett, fartsuskarphet)
+   ===================================================================== */
+let B1=null,B2=null,B3=null,SB=null,VG=null,vgKey='';
+function ensure(cv,w,h){if(!cv)return mk(w,h);if(cv.width!==(w|0)||cv.height!==(h|0)){cv.width=Math.max(1,w|0);cv.height=Math.max(1,h|0)}return cv}
+function speedK(){const P=W.player,sp=Math.hypot(P.vx||0,P.vy||0),v=P.veh,nit=v&&(v.nitroOn||v.boost>0)?1:0;let k=sstep(32,62,sp)*.75+nit*.55;if(RS._bbT>0)k+=RS._bb;return cl(k,0,1.4)}
+// emissiv bloom fra lyskildene (billig: ingen tilbakelesing av hovedlerretet)
+function emissive(x,bw,bh,night){const L=W.lights,sprF=W.fx&&W.fx._lightSpr;if(!sprF||!L.length)return;const k=W.cam.z*bw/E.W,ox=bw/2,oy=bh/2,cx=W.cam.x,cy=W.cam.y;x.globalCompositeOperation='lighter';
+ for(let i=0;i<L.length;i++){const l=L[i];if(!ok(l.x)||!ok(l.y))continue;const la=Math.min(1.3,l.a==null?1:l.a),w=l.bloom||l.day||l.flare?1:night>.25?night*.8:0;if(w<=0)continue;
+  let r=(l.cone?2.6:Math.min(14,Math.max(1.4,l.r*.45)))*k;if(r<.6)r=.6;const sx=(l.x-cx)*k+ox,sy=(l.y-cy)*k+oy;if(sx<-r||sx>bw+r||sy<-r||sy>bh+r)continue;
+  x.globalAlpha=Math.min(1,la*w*(l.r<4.5?.9:.4));x.drawImage(sprF(l.c),sx-r,sy-r,r*2,r*2)}x.globalAlpha=1}
+// fx.js kaller denne mens lyskartet (multiply) bygges: vignett og varm solside bakes inn gratis
+let VM=null;
+RS.bakeLM=function(x,w,h){if(RS.dbg.off)return;x.setTransform(1,0,0,1,0,0);
+ const k=(SUN.night*.45+SUN.warm*.2)*RS.post.vignette;if(k>.02){if(!VM){VM=mk(128,128);const v=VM.getContext('2d');v.fillStyle='#fff';v.fillRect(0,0,128,128);const g=v.createRadialGradient(64,64,34,64,64,91);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(.7,'rgba(0,0,0,.3)');g.addColorStop(1,'rgba(0,0,0,1)');v.fillStyle=g;v.fillRect(0,0,128,128)}
+  x.globalCompositeOperation='multiply';x.globalAlpha=Math.min(1,k);x.drawImage(VM,0,0,w,h)}
+ const ws=SUN.warm*SUN.k;if(ws>.05){const ax=-Math.cos(SUN.a),ay=-Math.sin(SUN.a),gx=w/2+ax*w*.7,gy=h/2+ay*h*.7,g=x.createRadialGradient(gx,gy,0,gx,gy,Math.hypot(w,h)*.8);
+  g.addColorStop(0,'rgba(255,170,90,'+(.45*ws).toFixed(3)+')');g.addColorStop(.5,'rgba(255,120,70,'+(.12*ws).toFixed(3)+')');g.addColorStop(1,'rgba(0,0,0,0)');x.globalCompositeOperation='lighter';x.globalAlpha=1;x.fillStyle=g;x.fillRect(0,0,w,h)}
+ x.globalCompositeOperation='source-over';x.globalAlpha=1};
+function post2D(c,dt){const q=Q(),P=RS.post,cw=E.cv.width,ch=E.cv.height,night=SUN.night;
+ c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.imageSmoothingEnabled=true;
+ // --- fartsuskarphet (radial zoom, skarp midt) ---
+ const sk=speedK()*P.blur;RS.stats.speedK=sk;
+ if(q.blur&&sk>.04&&!glActive){const sw=cw>>1,sh=ch>>1;SB=ensure(SB,sw,sh);const x=SB.getContext('2d');x.globalCompositeOperation='copy';x.globalAlpha=1;x.drawImage(E.cv,0,0,sw,sh);
+  x.globalCompositeOperation='destination-in';const g=x.createRadialGradient(sw/2,sh/2,Math.min(sw,sh)*.18,sw/2,sh/2,Math.hypot(sw,sh)*.55);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,1)');x.fillStyle=g;x.fillRect(0,0,sw,sh);
+  const fx=cw/2,fy=ch/2;for(let i=1;i<=q.blur;i++){const s=1+.018*i*sk;c.globalAlpha=Math.min(.5,.34*sk)/Math.sqrt(i);c.drawImage(SB,fx-cw*s/2,fy-ch*s/2,cw*s,ch*s)}c.globalAlpha=1}
+ // --- bloom: nedskalering, x^4 (myk terskel), tre skalaer, additivt ---
+ if(q.bloom&&P.bloom>0&&!RS.dbg.nobloom){const t0=performance.now(),bw=Math.max(8,(E.W*.25)|0),bh=Math.max(8,(E.H*.25)|0);B1=ensure(B1,bw,bh);B2=ensure(B2,bw>>1,bh>>1);B3=ensure(B3,bw>>2,bh>>2);
+  const x1=B1.getContext('2d');x1.setTransform(1,0,0,1,0,0);x1.globalAlpha=1;x1.imageSmoothingEnabled=true;
+  if(q.bloom>=2){x1.globalCompositeOperation='copy';x1.drawImage(E.cv,0,0,bw,bh);x1.globalCompositeOperation='multiply';x1.drawImage(B1,0,0);x1.drawImage(B1,0,0);if(night<.5)x1.drawImage(B1,0,0)} // terskel: x^4 natt, x^8 dag
+  else{x1.globalCompositeOperation='copy';x1.fillStyle='#000';x1.fillRect(0,0,bw,bh)}
+  if(!RS.dbg.noem)emissive(x1,bw,bh,night);
+  const x2=B2.getContext('2d');x2.globalCompositeOperation='copy';x2.drawImage(B1,0,0,B2.width,B2.height);const x3=B3.getContext('2d');x3.globalCompositeOperation='copy';x3.drawImage(B2,0,0,B3.width,B3.height);
+  x2.globalCompositeOperation='lighter';x2.globalAlpha=.8;x2.drawImage(B3,0,0,B2.width,B2.height);
+  // samle skalaene i B1 (én fullskjerms-blit): B1 = .45·B1 + .75·(B2+B3)
+  x1.globalCompositeOperation='copy';x1.globalAlpha=.45;x1.drawImage(B1,0,0);x1.globalCompositeOperation='lighter';x1.globalAlpha=.75;x1.drawImage(B2,0,0,bw,bh);x1.globalAlpha=1;
+  const s=P.bloom*(q.bloom>=2?(.35+night*.12+SUN.warm*.1):(.55+night*.35));c.globalCompositeOperation='lighter';c.globalAlpha=Math.min(1,s);if(!RS.dbg.noblit)c.drawImage(B1,0,0,cw,ch);c.globalAlpha=1;
+  RS.stats.bloom=(RS.stats.bloom||0)*.9+(performance.now()-t0)*.1}
+ // --- fargegradering ---
+ if(q.grade&&P.grade>0&&!glActive&&!RS.dbg.nograde){const g=P.grade;let col=null,a=0;
+  if(night>.6){col='rgb(40,80,150)';a=.32*g}else if(SUN.dusk>.2){col='rgb(255,120,60)';a=.30*SUN.dusk*g}else if(SUN.dawn>.2){col='rgb(255,170,140)';a=.22*SUN.dawn*g}else if(q.grade>=2){col='rgb(255,236,205)';a=.16*g}
+  if(a>.01&&q.grade>=2){c.globalCompositeOperation='soft-light';c.globalAlpha=a;c.fillStyle=col;c.fillRect(0,0,cw,ch)}
+  // varm lysdis fra sola i skumring/morgen (fra motsatt side av skyggene)
+  const w=q.grade>=2?SUN.warm*SUN.k:0;if(w>.05){const ax=-Math.cos(SUN.a),ay=-Math.sin(SUN.a),gx=cw/2+ax*cw*.7,gy=ch/2+ay*ch*.7,g2=c.createRadialGradient(gx,gy,0,gx,gy,Math.hypot(cw,ch)*.75);
+   g2.addColorStop(0,'rgba(255,170,90,'+(.35*w).toFixed(3)+')');g2.addColorStop(.45,'rgba(255,120,70,'+(.12*w).toFixed(3)+')');g2.addColorStop(1,'rgba(255,100,60,0)');c.globalCompositeOperation='screen';c.globalAlpha=1;c.fillStyle=g2;c.fillRect(0,0,cw,ch)}}
+ // --- vignett (ekstra: natt og nitro får fargede kanter) ---
+ if(P.vignette>0){const v=W.player.veh,nit=v&&v.nitroOn?1:0,k=(night*.45+SUN.warm*.15)*P.vignette,key=(cw|0)+'x'+(ch|0);if(!VG||vgKey!==key){vgKey=key;VG=mk(256,256);const x=VG.getContext('2d'),g=x.createRadialGradient(128,128,70,128,128,182);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(.7,'rgba(0,0,0,.35)');g.addColorStop(1,'rgba(0,0,0,1)');x.fillStyle=g;x.fillRect(0,0,256,256)}
+  if(k>.03&&(q.grade>=2||SUN.amb[0]>250&&SUN.amb[2]>250)){c.globalCompositeOperation='source-over';c.globalAlpha=Math.min(1,k);c.drawImage(VG,0,0,cw,ch)}
+  const nk=(RS._nitV=E.damp(RS._nitV||0,nit,6,dt||.016));if(nk>.02){c.globalCompositeOperation='lighter';c.globalAlpha=nk*.5;c.drawImage(tinted(VG,'#2a6dff'),0,0,cw,ch)}}
+ c.restore()}
+
+/* =====================================================================
+   ETTERBEHANDLING – WebGL ('høy'): gradering, kromatisk aberrasjon, radial uskarphet, vignett
+   ===================================================================== */
+let GL=null,glActive=false,glTried=false;
+const VS='attribute vec2 p;varying vec2 uv;void main(){uv=p*.5+.5;gl_Position=vec4(p,0.,1.);}';
+const FS=`precision mediump float;varying vec2 uv;uniform sampler2D t;uniform float ca,blur,sat,con;uniform vec3 lift,gain;uniform vec2 res;
+void main(){vec2 d=uv-.5;float r=length(d);vec2 dir=d*(1.0/max(r,1e-4));
+ float m=smoothstep(.12,.62,r);float bl=blur*m;vec3 col=vec3(0.);
+ for(int i=0;i<6;i++){float f=float(i)/5.0;vec2 o=d*(bl*.06*f);float ab=ca*r*r*.012;
+  col.r+=texture2D(t,uv-o+dir*ab).r;col.g+=texture2D(t,uv-o).g;col.b+=texture2D(t,uv-o-dir*ab).b;}
+ col/=6.0;
+ float l=dot(col,vec3(.299,.587,.114));col=mix(vec3(l),col,sat);col=(col-.5)*con+.5;col=col*gain+lift*(1.0-col);
+ gl_FragColor=vec4(clamp(col,0.,1.),1.);}`;
+function glProbe(){try{const cv=document.createElement('canvas'),gl=cv.getContext('webgl');if(!gl)return{ok:false,soft:true,r:'ingen'};const ext=gl.getExtension('WEBGL_debug_renderer_info'),r=ext?String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)):'';
+ const soft=/swiftshader|llvmpipe|software|softpipe|basic render/i.test(r);const lose=gl.getExtension('WEBGL_lose_context');if(lose)lose.loseContext();return{ok:true,soft,r}}catch(e){return{ok:false,soft:true,r:String(e)}}}
+const PROBE=glProbe();RS.stats.renderer=PROBE.r;
+if(RS.auto){const px=innerWidth*innerHeight*Math.min(2,devicePixelRatio||1)**2;RS._q=PROBE.soft?'medium':px>4.2e6?'medium':'høy';RS._ceil=ORDER.indexOf(RS._q)}
+function glInit(){glTried=true;try{if(PROBE.soft&&!RS.forceGL)throw new Error('programvare-GL ('+PROBE.r+')');const cv=document.createElement('canvas'),gl=cv.getContext('webgl',{alpha:false,antialias:false,depth:false,stencil:false,premultipliedAlpha:false,preserveDrawingBuffer:false,powerPreference:'high-performance'});
+ if(!gl)throw new Error('ingen webgl');const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o};
+ const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw new Error('link');gl.useProgram(pr);
+ const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+ const tx=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tx);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+ gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+ const U={};for(const n of['t','ca','blur','sat','con','lift','gain','res'])U[n]=gl.getUniformLocation(pr,n);
+ cv.addEventListener('webglcontextlost',e=>{e.preventDefault();GL=null;glActive=false;RS.stats.glFail='tapt'});
+ GL={cv,gl,U,tx,ms:0};RS.stats.gl=true}catch(e){GL=null;RS.stats.gl=false;RS.stats.glFail=String(e&&e.message||e)}}
+const GRADE={lift:[0,0,0],gain:[1,1,1]};
+function gradeFor(){const n=SUN.night,du=SUN.dusk,dw=SUN.dawn,L=GRADE.lift,G=GRADE.gain;let sat=1.12,con=1.07;
+ // dag: lett varm, mettet · skumring: oransje høylys, fiolette skygger · natt: kald blå, teal skygger
+ L[0]=.0;L[1]=.0;L[2]=.015;G[0]=1.03;G[1]=1.0;G[2]=.96;
+ if(du>0){L[0]=lerp(L[0],.035,du);L[1]=lerp(L[1],.0,du);L[2]=lerp(L[2],.06,du);G[0]=lerp(G[0],1.1,du);G[1]=lerp(G[1],.93,du);G[2]=lerp(G[2],.8,du);sat=lerp(sat,1.2,du);con=lerp(con,1.1,du)}
+ if(dw>0){L[2]=lerp(L[2],.04,dw);G[0]=lerp(G[0],1.06,dw);G[1]=lerp(G[1],.97,dw);G[2]=lerp(G[2],.92,dw)}
+ if(n>.5){const k=(n-.5)*2;L[0]=lerp(L[0],.0,k);L[1]=lerp(L[1],.025,k);L[2]=lerp(L[2],.06,k);G[0]=lerp(G[0],.95,k);G[1]=lerp(G[1],1.0,k);G[2]=lerp(G[2],1.1,k);sat=lerp(sat,1.05,k);con=lerp(con,1.12,k)}
+ return{sat:sat*(1-.25*(RS.post.grade<1?1-RS.post.grade:0)),con}}
+function postGL(c){if(!GL)return false;const t0=performance.now(),gl=GL.gl,cw=E.cv.width,ch=E.cv.height;
+ try{if(GL.cv.width!==cw||GL.cv.height!==ch){GL.cv.width=cw;GL.cv.height=ch}gl.viewport(0,0,cw,ch);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,E.cv);
+  const sk=speedK()*RS.post.blur,g=gradeFor(),U=GL.U;gl.uniform1i(U.t,0);gl.uniform1f(U.ca,(.35+sk*1.6)*RS.post.ca);gl.uniform1f(U.blur,sk);gl.uniform1f(U.sat,g.sat);gl.uniform1f(U.con,g.con);
+  gl.uniform3fv(U.lift,GRADE.lift);gl.uniform3fv(U.gain,GRADE.gain);gl.uniform2f(U.res,cw,ch);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.globalCompositeOperation='copy';c.drawImage(GL.cv,0,0);c.restore()}catch(e){GL=null;glActive=false;RS.stats.glFail=String(e&&e.message||e);return false}
+ GL.ms=GL.ms*.9+(performance.now()-t0)*.1;RS.stats.glMs=GL.ms;return true}
+
+/* =====================================================================
+   FARTSLINJER OG KONFETTI (skjermrom, over alt utenom HUD)
+   ===================================================================== */
+const SL=[];for(let i=0;i<34;i++)SL.push({a:Math.random()*TAU,r:Math.random(),s:.7+Math.random()*.6,w:.5+Math.random()});
+function drawSpeedLines(c,dt){const P=W.player,auto=sstep(42,68,Math.hypot(P.vx||0,P.vy||0))*.55+(P.veh&&P.veh.nitroOn?.65:0);const k=Math.max(RS._sl||0,auto);RS._slV=E.damp(RS._slV||0,k,6,dt);if(RS._slT>0){RS._slT-=dt;if(RS._slT<=0)RS._sl=0}
+ const kk=RS._slV;if(kk<.04)return;const cx=E.W/2,cy=E.H/2,R0=Math.hypot(E.W,E.H)*.5;c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);c.globalCompositeOperation='lighter';
+ const nit=P.veh&&P.veh.nitroOn;c.fillStyle=nit?'rgb(140,200,255)':'rgb(255,255,255)';
+ for(const l of SL){l.r+=dt*l.s*(2.2+kk*3);if(l.r>1){l.r=0;l.a=Math.random()*TAU;l.w=.5+Math.random()}
+  const r0=R0*(.62+l.r*.5),r1=r0+R0*(.12+.2*kk)*l.s,co=Math.cos(l.a),si=Math.sin(l.a),hw=(1+2.2*l.w*kk)*(.4+l.r);
+  c.globalAlpha=Math.min(.32,kk*.26)*Math.sin(l.r*Math.PI);c.beginPath();c.moveTo(cx+co*r0,cy+si*r0);c.lineTo(cx+co*r1-si*hw,cy+si*r1+co*hw);c.lineTo(cx+co*r1+si*hw,cy+si*r1-co*hw);c.closePath();c.fill()}
+ c.restore()}
+const CF=[];const CFC=['#ff3d6e','#ffd23d','#3dd6ff','#7dff6a','#ff8a3d','#c77dff','#ffffff'];
+RS.confetti=function(n){n=cl(n==null?160:n|0,1,400);for(let i=0;i<n;i++){if(CF.length>500)CF.shift();CF.push({x:Math.random()*E.W,y:-20-Math.random()*E.H*.6,vx:(Math.random()-.5)*60,vy:60+Math.random()*120,r:Math.random()*TAU,vr:(Math.random()-.5)*12,s:4+Math.random()*5,c:CFC[(Math.random()*CFC.length)|0],ph:Math.random()*TAU,t:0})}};
+function drawConfetti(c,dt){if(!CF.length)return;c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);c.globalCompositeOperation='source-over';
+ for(let i=CF.length-1;i>=0;i--){const p=CF[i];p.t+=dt;p.vy+=40*dt;p.vy*=Math.exp(-.8*dt);p.vx+=Math.sin(p.t*3+p.ph)*30*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.r+=p.vr*dt;if(p.y>E.H+20||p.t>9){CF.splice(i,1);continue}
+  const fl=Math.abs(Math.cos(p.r));c.globalAlpha=Math.min(1,(9-p.t));c.fillStyle=p.c;c.save();c.translate(p.x,p.y);c.rotate(p.ph+p.t);c.fillRect(-p.s/2,-p.s*.3*fl,p.s,p.s*.6*fl+.5);c.restore()}
+ c.restore()}
+
+/* =====================================================================
+   INNPAKNING AV W.drawBuildings: skygger før, bygninger (destruction.js) etterpå
+   ===================================================================== */
+function wrapBuildings(){const cur=W.drawBuildings;if(!cur||cur._grafikk)return;const base=cur;
+ const f=function(c){try{shadeCars(c);if(W.fx&&W.fx._drawTireSmoke)W.fx._drawTireSmoke(c)}catch(e){console.error(e)}base.call(W,c)};f._grafikk=true;f._base=base;W.drawBuildings=f}
+
+/* =====================================================================
+   MODULER: før (sol, skygger under) og etter (lys, etterbehandling)
+   ===================================================================== */
+let lastRT=0;
+W.mods.push({name:'render-pre',order:11,
+ init(){wrapBuildings();casters.clear();fcN=0;CF.length=0;RS._sl=0;RS._bb=0;RS._bbT=0},
+ update(dt){updSun();wrapBuildings();W.carShadowsDrawn=RS.carShadows&&!RS.dbg.off;if(RS._bbT>0)RS._bbT-=dt},
+ drawLow(c){if(RS.dbg.off)return;try{drawRamps(c);drawSmallShadows(c)}catch(e){console.error(e)}}});
+W.mods.push({name:'render',order:95,
+ drawLight(c){const rdt=Math.min(.05,Math.max(0,E.rt-lastRT));lastRT=E.rt;autoQuality();if(RS.dbg.off)return;const t0=performance.now();
+  try{drawWindowsLit(c);drawFlares(c);
+   const q=Q();glActive=false;if(q.gl&&RS.post.grade>0){if(!glTried)glInit();glActive=!!GL}
+   post2D(c,rdt);if(glActive&&!postGL(c)){glActive=false}
+   drawSpeedLines(c,rdt);drawConfetti(c,rdt)}catch(e){console.error(e)}
+  RS.stats.post=RS.stats.post*.9+(performance.now()-t0)*.1}});
+})();

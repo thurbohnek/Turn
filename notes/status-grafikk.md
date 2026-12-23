@@ -1,0 +1,7 @@
+# Status GRAFIKK
+01:22 – src/render.js laget: sol (W.sun fra W.clock / W.track.time), ett skyggelag (bygninger inkl. skadde celler, murer, biler med z, rekvisitter, trær, lykter, registrerte kastere), bilskygging i bygningsskygge, AO under biler, ramper, vinduslys om natta, lens flare, bloom (emissiv på medium, terskel+emissiv på høy), WebGL-pass på høy (gradering, CA, radial blur) med programvare-GL-deteksjon, fartslinjer, konfetti, auto-kvalitet.
+fx.js: tireSmoke, nitro, backfire, fireworks, confetti, speedLines, heat, gravel, cones, tireBits, flash; hendelser nitro_on/land/crash/finish/podium/backfire; dagslys-additive lys; glød for små lys; spor blekner nesten ikke under løp.
+Måling (frosset scene, headless llvmpipe): dag lav≈medium≈av ≈60 fps; høy ~40 (tilbakelesing) → auto velger medium ved programvare-GL. Målingene er støyete pga. andre agenters Chrome (2 kjerner).
+Neste: finpusse utseende (skjermbilder), natt/skumring, BIL-integrasjon (veh.z, nitroOn, carShadows).
+02:10 – API-seksjonen lagt inn på nytt i race-api.md (var slettet). Integrert: W.carShadowsDrawn (BIL dropper egen skygge), ramper tegnes av BIL (jeg gir skygge), nitro-dobbeltkall ignoreres, fyrverkeri/konfetti-automatikk av når race.js finnes. Gylden time varmere. Full-bygg-løp testet: ingen konsollfeil; fps i headless lav nå pga. høy last på maskinen (render av/på gir samme fps).
+02:20 – FERDIG: rapport i notes/grafikk-rapport.md. lav tegner skygger direkte (ingen offscreen-lag). Ingen konsollfeil i solo-, by- og fullbygg (alle kvaliteter).

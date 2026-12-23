@@ -3,7 +3,7 @@
 Swarm-arbeid etter SPEC-RACE.md. Lederen (Claude) oppdaterer lista og følger opp agentene.
 Statusmerker: ✅ ferdig · 🔧 pågår · ⏳ venter · ❌ blokkert. Detaljer per agent: `notes/status-<agent>.md`, API-avtaler: `notes/race-api.md`.
 
-Sist oppdatert: 23.12.2026 01:45
+Sist oppdatert: 23.12.2026 02:40
 
 ## 0. Grunnlag (leder)
 - ✅ Hente tilbake Sving-koden fra den publiserte artefakten
@@ -30,12 +30,14 @@ Sist oppdatert: 23.12.2026 01:45
 - ✅ Rapport (`notes/lyd-rapport.md`)
 - ⏳ Finjustering på gehør (lederen/Ørjan) · lydkvalitet koblet til `W.render.quality`
 
-## 3. GRAFIKK – `src/fx.js`, `src/render.js`
+## 3. GRAFIKK – `src/fx.js`, `src/render.js` ✅
 - ✅ Sol (`W.sun`) og skyggelag fra bygninger, biler, trær og rekvisitter
 - ✅ Bloom, lens flare, WebGL-etterbehandling (fargegradering, CA, fartsuskarphet) med automatisk kvalitet
 - ✅ Effekter: dekkrøyk, nitroflammer, eksossmell, fyrverkeri, konfetti, fartslinjer, grus, kjegler
-- 🔧 Finpuss av utseende (dag, skumring, natt) og integrasjon med BIL (`veh.z`, `nitroOn`, bilskygger)
-- ⏳ Rapport (`notes/grafikk-rapport.md`)
+- ✅ Finpuss av dag, skumring og natt; integrasjon med BIL (`veh.z`, `nitroOn`, `W.carShadowsDrawn`)
+- ✅ Kvalitetsnivåer høy/medium/lav/auto (`W.render.setQuality`)
+- ✅ Rapport (`notes/grafikk-rapport.md`)
+- ⏳ fps-måling på stille maskin og ekte mobil (ikke bekreftet ≥55 fps i løpsbygget ennå)
 
 ## 4. LØP – `src/core.js`, `src/race.js`
 - ✅ 8 baner på bykartet, løpslogikk, karriere, garasje, menyer, HUD og pall (første versjon)
