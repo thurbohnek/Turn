@@ -78,9 +78,9 @@ function deformOutline(v){const b=v.base,o=v.outline,n=b.length/2;for(let i=0;i<
   for(const d of v.dents){const dd=hyp(x-d.x,y-d.y);if(dd<d.r){const f=(1-dd/d.r);const k=d.depth*f*f;dx+=d.nx*k;dy+=d.ny*k}}
   const m=hyp(dx,dy),lim=Math.min(v.wid*.48,v.len*.32);if(m>lim){dx*=lim/m;dy*=lim/m}o[i*2]=x+dx;o[i*2+1]=y+dy}}
 
-W.spawnVehicle=function(type,x,y,a,opts){opts=opts||{};const S=SPEC[type]||SPEC.personbil;type=S.type;
+W.spawnVehicle=function(type,x,y,a,opts){opts=opts||{};const S=opts.spec||SPEC[type]||SPEC.personbil;type=S.type;
  const body=W.pl.createBody({type:'dynamic',position:PL.Vec2(x,y),angle:a||0,linearDamping:0,angularDamping:.05,bullet:!!opts.bullet});
- body.createFixture(chamferPoly(S.len/2,S.wid/2,Math.min(.4,S.wid*.2)),{density:S.mass/(S.len*S.wid),friction:.3,restitution:.12,filterCategoryBits:W.CAT.CAR});
+ body.createFixture(chamferPoly(S.len/2,S.wid/2,Math.min(.4,S.wid*.2)),{density:S.mass/(S.len*S.wid),friction:S.race?.22:.3,restitution:S.race?.18:.12,filterCategoryBits:W.CAT.CAR});
  body.setMassData({mass:S.mass,center:PL.Vec2(0,0),I:S.inertia});
  const v={kind:'car',type,spec:S,body,x,y,a:a||0,len:S.len,wid:S.wid,color:opts.color||W.pick(S.cols),hp:S.hp,maxHp:S.hp,driver:opts.ai?'ai':null,
   ctrl:{throttle:0,brake:0,steer:0,hand:!opts.ai},cargo:opts.cargo||null,cap:S.cap,fuel:opts.fuel!=null?opts.fuel:S.fuel*rnd(.55,1),maxFuel:S.fuel,wrecked:false,burning:false,siren:false,lights:false,
@@ -88,7 +88,7 @@ W.spawnVehicle=function(type,x,y,a,opts){opts=opts||{};const S=SPEC[type]||SPEC.
   // tilstand
   delta:0,gear:1,rpm:.12,load:0,slipMax:0,handT:1,shiftT:0,revT:0,ax:0,ay:0,pvx:0,pvy:0,engine:1,steerBias:0,flat:[false,false,false,false],
   zone:{f:0,b:0,l:0,r:0},glass:{f:0,b:0,l:0,r:0},wheelOff:[false,false,false,false],dents:[],parts:{bf:true,bb:true,hood:true,dl:true,dr:true,trunk:true},lightsOk:[true,true,true,true],
-  burnT:0,fuse:0,smokeT:0,wreckT:0,brakeOn:false,revOn:false,slip:[0,0,0,0],wp:[null,null,null,null],sndT:0,scrT:0,hitT:-9,ai:null,
+  burnT:0,fuse:0,smokeT:0,wreckT:0,brakeOn:false,revOn:false,wslip:[0,0,0,0],slip:0,wheelspin:0,throttle:0,brake:0,boost:0,rpmAbs:800,gears:S.gears,nitro:0,nitroOn:false,draft:0,z:0,vz:0,air:false,onRamp:false,drift:0,kmh:0,dmgMul:opts.dmgMul!=null?opts.dmgMul:1,hold:false,wp:[null,null,null,null],sndT:0,scrT:0,hitT:-9,ai:null,
   surfMu:1,surfRR:1,surfDrag:0,surfT:Math.random()*.3,lastV:{x:0,y:0},parked:!!opts.parked,traffic:!!opts.traffic,born:W.t,sirenOn:false,sirenPh:Math.random()*6,
   speed(){const l=this.body?this.body.getLinearVelocity():null;return l?hyp(l.x,l.y):0},
   goTo(tx,ty,o,cb){return aiGoTo(this,tx,ty,o||{},cb)},
@@ -100,7 +100,7 @@ W.spawnVehicle=function(type,x,y,a,opts){opts=opts||{};const S=SPEC[type]||SPEC.
  if(type==='politibil'||type==='ambulanse'||type==='brannbil')v.siren=!!opts.siren;
  if(opts.ai)v.ai=null;
  v.onRemoved=function(){if(this.eng){try{this.eng.stop()}catch(e){}this.eng=null}if(this.sirenOn){try{W.sfx.siren(this,false)}catch(e){}this.sirenOn=false}if(this.flame){killFlame(this.flame);this.flame=null}if(this.parkSpot){this.parkSpot.veh=null}};
- buildOutline(v);body.setUserData(v);W.vehicles.push(v);updateCargoMass(v);
+ if(S.style==='race')buildRaceOutline(v);else buildOutline(v);body.setUserData(v);W.vehicles.push(v);updateCargoMass(v);
  if(opts.ai)v.driver='ai';
  return v};
 
@@ -115,76 +115,115 @@ function ejectDriver(v){const d=v.driver;v.driver=null;v.ai=null;v.ctrl={throttl
  if(W.sfx.play)W.sfx.play('door',v.x,v.y);return p}
 
 /* ---------------- dekkmodell og drivlinje (kjøres hvert fysikk-delsteg) ---------------- */
-function steerLim(S,sp){return Math.min(S.steer,S.mu*GR*S.wb/Math.max(1,sp*sp)*1.1+.15)}
+function rampAt(v){const T=W.track;if(!T||!T.ramps||!T.ramps.length)return null;
+ for(const r of T.ramps){const c=cos(r.a),s=sin(r.a),dx=v.x-r.x,dy=v.y-r.y;if(dx*dx+dy*dy>(r.len+r.w)*(r.len+r.w))continue;const u=dx*c+dy*s,q=-dx*s+dy*c;
+  if(abs(q)<r.w/2+.2&&u>-r.len/2&&u<r.len/2)return{r,t:(u+r.len/2)/r.len,c,s}}return null}
+/* hopp: kjøring opp rampa gir z og vz; luftbåren uten grep; landing gir støt */
+function physZ(v,lv){const ra=v.air?null:rampAt(v);
+ if(ra){const r=ra.r,along=lv.x*ra.c+lv.y*ra.s;v.onRamp=true;v.z=Math.max(v.z*.5,r.h*ra.t);v.vz=along*r.h/r.len;return}
+ if(v.onRamp){v.onRamp=false;if(v.z>.12&&v.vz>.6){v.air=true;v.airT=0;v.vz*=1.08;v.jumpV=hyp(lv.x,lv.y);W.event('jump',v.x,v.y,30,{veh:v})}else{v.z=0;v.vz=0}}
+ if(v.air){v.airT+=DT;v.vz-=GR*DT;v.z+=v.vz*DT;
+  if(v.z<=0){const imp=-v.vz;v.z=0;v.vz=0;v.air=false;v.landT=W.t;v.landImp=imp;
+   W.event('land',v.x,v.y,25,{veh:v,imp});
+   if(imp>7){hurtVeh(v,(imp-7)*3*v.dmgMul/v.spec.tough,{zone:'b',type:'crash'});W.fx.sparks(v.x,v.y,lv.x,lv.y,Math.round(6+imp))}
+   if(isPlayerEnt(v)){E.shake(clamp(imp/16,.08,.5));E.vib(Math.round(clamp(imp*6,20,90)))}
+   if(W.fx.dust)W.fx.dust(v.x,v.y,Math.round(3+imp*.6));
+   if(W.sfx.land)W.sfx.land(v,imp);else W.sfx.crash(v.mass*imp*.6,v.x,v.y,'metal')}}
+ else if(v.z>0)v.z=Math.max(0,v.z-DT*3)}
+function steerLim(S,sp){return Math.min(S.steer,S.mu*GR*S.wb/Math.max(1,sp*sp)*(S.race?1.15:1.1)+(S.race?.24:.15))}
 function gearTop(S,g){return S.vmax*Math.pow(g/S.gears,.78)*1.04}
-function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;return}const S=v.spec,ct=v.ctrl||NOC;
+VK.gearTop=gearTop;
+function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip=0;return}const S=v.spec,ct=v.ctrl||NOC;
  let thr=ct.throttle||0,brk=ct.brake||0,hand=!!ct.hand;
  if(!v.driver||v.wrecked){thr=0;brk=0;hand=true}
  if(v.waterAhead){thr=0;if(v.gear>0)brk=1;else{brk=0;hand=true}}
- if(!B.isAwake()){if(thr>.05||brk>.05)B.setAwake(true);else return}
+ const hold=!!v.hold&&!v.wrecked;
+ if(!B.isAwake()){if(thr>.05||brk>.05||hold||v.air)B.setAwake(true);else return}
  const m=v.mass,a=B.getAngle(),c=cos(a),s=sin(a),lv=B.getLinearVelocity(),w=B.getAngularVelocity();
  const vx=lv.x*c+lv.y*s,vy=-lv.x*s+lv.y*c,sp=hyp(vx,vy);
- v.lastV.x=lv.x;v.lastV.y=lv.y;
+ v.lastV.x=lv.x;v.lastV.y=lv.y;v.kmh=sp*3.6;v.drift=sp>2.5?Math.atan2(vy,Math.max(abs(vx),.5)):0;
+ if(S.race||(W.track&&W.track.ramps))physZ(v,lv);
+ const air=v.air;
  // akselerasjon i lokalt rom (for vektoverføring)
  const axr=(vx-v.pvx)/DT-w*vy,ayr=(vy-v.pvy)/DT+w*vx;v.pvx=vx;v.pvy=vy;
  v.ax+=(clamp(axr,-14,14)-v.ax)*.2;v.ay+=(clamp(ayr,-14,14)-v.ay)*.2;
+ v.throttle=thr;v.brake=brk;
  // girkasse / revers
  let driveIn=0,brakeIn=0;
- if(v.gear>0){driveIn=thr;brakeIn=brk;if(brk>.1&&vx<.6&&thr<.1){v.revT+=DT;if(v.revT>.22){v.gear=-1;v.revT=0}}else v.revT=0}
+ if(hold){brakeIn=1;hand=true}
+ else if(v.gear>0){driveIn=thr;brakeIn=brk;if(brk>.1&&vx<.6&&thr<.1){v.revT+=DT;if(v.revT>.22){v.gear=-1;v.revT=0}}else v.revT=0}
  else{driveIn=-brk;brakeIn=thr;if(thr>.1&&vx>-.6){v.gear=1;v.revT=0}}
  const alive=!v.wrecked&&v.engine>0&&v.fuel>0&&v.hp>0;
- const pw=alive?S.P*(.28+.72*v.engine):0;
+ const nit=!!v.nitroOn&&v.nitro>0&&alive&&v.gear>0&&!hold;
+ // turbo: trykket bygger seg opp med turtall og gass (turbohull), faller raskt ved gass-slipp
+ if(S.turbo){const tb=alive&&thr>.4?thr*clamp((v.rpm-.28)/.38,0,1):0;v.boost+=(tb-v.boost)*(tb>v.boost?.035:.16)}else v.boost=0;
+ const pw=alive?S.P*(.28+.72*v.engine)*(S.turbo?.78+.3*v.boost:1)*(1+(nit?(S.nitroP||.5):0)):0;
  let Fd=0,rpm01=.12;
- if(v.gear>0){let g=v.gear;const avx=abs(vx);
-  if(g<S.gears&&avx>gearTop(S,g)*.97&&driveIn>.05){g++;v.shiftT=S.shift}else if(g>1&&avx<gearTop(S,g-1)*.62){g--;v.shiftT=S.shift*.5}v.gear=g;
-  const top=gearTop(S,g),lo=g>1?gearTop(S,g-1)*.5:0;rpm01=clamp((avx-lo*.0)/top,0,1.06);if(g===1)rpm01=Math.max(rpm01,.14+.5*driveIn*(1-rpm01));
-  if(vx<S.vmax*1.02)Fd=driveIn*pw/Math.max(avx,S.vlo)*(.82+.3*Math.sin(Math.PI*clamp(rpm01,0,1)));
+ if(hold){rpm01=alive?.13+.87*thr*(.92+.08*Math.sin(W.t*31)):0;if(rpm01>.97)rpm01=.9}
+ else if(v.gear>0){let g=v.gear;const avx=abs(vx);
+  if(!air){if(g<S.gears&&avx>gearTop(S,g)*.97&&driveIn>.05){g++;v.shiftT=S.shift;if(S.race)W.event('shift',v.x,v.y,20,{veh:v,up:true,gear:g})}
+   else if(g>1&&avx<gearTop(S,g-1)*.62){g--;v.shiftT=S.shift*.5;if(S.race)W.event('shift',v.x,v.y,20,{veh:v,up:false,gear:g})}}
+  v.gear=g;
+  const top=gearTop(S,g);rpm01=clamp(avx/top,0,1.06);
+  if(v.wheelspin>.05||air)rpm01+=(1-rpm01)*Math.max(v.wheelspin*.85,air?driveIn*.7:0);
+  if(g===1)rpm01=Math.max(rpm01,.14+.5*driveIn*(1-rpm01));
+  const vcap=S.vmax*(nit?1.16:1.02);
+  if(vx<vcap){const Fp=pw/Math.max(avx,S.vlo)*(.82+.3*Math.sin(Math.PI*clamp(rpm01,0,1))),Fcap=m*GR*(S.tq||3)*gearTop(S,1)/top;Fd=driveIn*Math.min(Fp,Fcap)}
+  else if(S.race)rpm01=Math.min(rpm01,1)+Math.sin(W.t*70)*.02;
   if(v.shiftT>0){v.shiftT-=DT;Fd*=.2}}
  else{rpm01=clamp(abs(vx)/9,0,1)*.8+.12;Fd=driveIn*Math.min(pw/S.vlo,m*GR*.5)*Math.max(0,1-abs(vx)/9)}
  if(!alive)rpm01=0;
- v.rpm+=(Math.max(rpm01,alive?.12:0)+(alive&&abs(driveIn)>.05&&abs(vx)<1&&v.gear<0?.1:0)-v.rpm)*.15;
- v.load=abs(driveIn);v.brakeOn=brakeIn>.05&&abs(vx)>.3;v.revOn=v.gear<0;
+ v.rpm+=(Math.max(rpm01,alive?.12:0)+(alive&&abs(driveIn)>.05&&abs(vx)<1&&v.gear<0?.1:0)-v.rpm)*(S.race?.22:.15);
+ v.rpmAbs=(S.idle||850)+((S.redline||6500)-(S.idle||850))*v.rpm;
+ v.load=hold?thr*.6:abs(driveIn);v.brakeOn=brakeIn>.05&&(abs(vx)>.3||hold);v.revOn=v.gear<0;
+ // gass-slipp fra høyt turtall: smell i eksosen
+ if(S.race&&alive){if((v._pthr||0)>.6&&thr<.15&&v.rpm>.5&&Math.random()<.7)W.event('backfire',v.x,v.y,20,{veh:v});v._pthr=thr}
  // styring
- const sMax=v.ai||v.rawSteer?S.steer:steerLim(S,sp);
+ let sMax=v.ai||v.rawSteer?S.steer:steerLim(S,sp);if(!v.ai&&abs(v.drift)>.08)sMax=Math.max(sMax,Math.min(S.steer,abs(v.drift)+.14));
  const tgt=clamp(ct.steer||0,-1,1)*sMax+v.steerBias*(v.driver?1:0);
- const rate=(v.ai?2.4:3.6)*(abs(tgt)<abs(v.delta)?1.5:1);v.delta+=clamp(tgt-v.delta,-rate*DT,rate*DT);
- // aerodynamikk
- if(sp>.1){const k=S.kDrag*(1+(v.zone.f>.5?.3:0))*sp+v.surfDrag*m*.9;tmpF.x=-lv.x*k;tmpF.y=-lv.y*k;B.applyForceToCenter(tmpF,false)}
+ const rate=(v.ai?2.4:S.race?4.2:3.6)*(abs(tgt)<abs(v.delta)?1.5:1);v.delta+=clamp(tgt-v.delta,-rate*DT,rate*DT);
+ // aerodynamikk (slipstrøm senker luftmotstanden)
+ if(sp>.1){const k=S.kDrag*(1+(v.zone.f>.5?.3:0))*(1-.45*clamp(v.draft||0,0,1))*sp+(air?0:v.surfDrag*m*.9);tmpF.x=-lv.x*k;tmpF.y=-lv.y*k;B.applyForceToCenter(tmpF,false)}
+ if(air){v.slipMax=0;v.slip=0;v.wheelspin=Math.max(0,v.wheelspin-DT*2);for(let i=0;i<4;i++)v.wslip[i]=0;B.setAngularVelocity(w*.995);return}
  // hjul
  const mS=m/4,tr2=S.track/2,rain=W.weather?Math.max(W.weather.rain||0,(W.weather.wet||0)*.7):0,muBase=S.mu*v.surfMu*(1-.22*rain);
  const dTot=abs(Fd)>0?Fd:0,dF=dTot*S.drive[0]/2,dR=dTot*S.drive[1]/2;
  const brakeMax=brakeIn*m*GR*S.mu*S.brake*1.1;
- const longT=m*v.ax*S.h/S.wb/2,latT=m*v.ay*S.h/S.track/2;
- const px=B.getPosition().x,py=B.getPosition().y;let slipMax=0;
+ const longT=m*v.ax*S.h/S.wb/2,latT=m*v.ay*S.h/S.track/2,dfz=(S.df||0)*sp*sp/4;
+ const isPl=v.driver==='player',As=W.assist||{},tcs=S.tcs||(isPl&&As.antispinn===true)||(v.driver==='ai'&&S.race&&v.aiTcs!==false);
+ const Cr=1.3+(S.driftC||0),Bk=S.Bk||14;
+ const px=B.getPosition().x,py=B.getPosition().y;let slipMax=0,spin=0;
  for(let i=0;i<4;i++){const front=i<2,lx=front?S.wbF:-S.wbR,side=(i&1)?1:-1,ly=side*tr2;
   const d=front?v.delta:0,cd=cos(d),sd=sin(d);
   const wvx=vx-w*ly,wvy=vy+w*lx,u=wvx*cd+wvy*sd,q=-wvx*sd+wvy*cd;
-  let Fz=m*GR*(front?S.wF:1-S.wF)/2+(front?-longT:longT)-side*latT;Fz=Math.max(Fz,m*GR*.04);
+  let Fz=m*GR*(front?S.wF:1-S.wF)/2+(front?-longT:longT)-side*latT+dfz;Fz=Math.max(Fz,m*GR*.04);
   const off=v.wheelOff[i],flat=v.flat[i],mu=muBase*(off?.5:flat?.55:1)*(front?1:S.rg),Fmax=mu*Fz;
   let Fx=0,Fy=0,slip=0;
   const locked=(hand&&!front)||v.wrecked||off;
   if(locked){const vs=hyp(u,q);
-   if(vs>.3){const f=Fmax*(v.wrecked&&!off?.42:.78)/vs;Fx=-u*f;Fy=-q*f;slip=Math.min(1,vs/5)}
+   if(vs>.3){const f=Fmax*(v.wrecked&&!off?.42:(S.hbMu||.78))/vs;Fx=-u*f;Fy=-q*f;slip=Math.min(1,vs/5)}
    else{Fx=clamp(-u*mS/DT*.5,-Fmax,Fmax);Fy=clamp(-q*mS/DT*.5,-Fmax,Fmax)}}
   else{let Fl=front?dF:dR;
-   if(S.tcs&&abs(Fl)>Fmax*.92)Fl=sgn(Fl)*Fmax*.92;
+   if(tcs&&abs(Fl)>Fmax*.94)Fl=sgn(Fl)*Fmax*.94;
    if(brakeMax>0){let fb=brakeMax*(front?.62:.38)/2;fb=Math.min(fb,Fmax*.97);Fl+=-sgn(u)*Math.min(fb,abs(u)*mS/DT)}
    const rr=S.rr*Fz*v.surfRR*(flat?5:1);Fl+=-sgn(u)*Math.min(rr,abs(u)*mS/DT);
    const ua=Math.max(abs(u),1.2),al=Math.atan2(q,ua);
-   let Fy0=-sgn(al)*Fmax*Math.sin(1.3*Math.atan(14*abs(al)));
+   let Fy0=-sgn(al)*Fmax*Math.sin((front?1.3:Cr)*Math.atan(Bk*abs(al)));
    const kill=abs(q)*mS/DT*.55;if(abs(Fy0)>kill)Fy0=sgn(Fy0)*kill;
-   if(abs(Fl)>Fmax){Fl=sgn(Fl)*Fmax*.85;Fy0*=.45;slip=Math.min(1,.5+abs(u)*.02)}
+   if(abs(Fl)>Fmax){const ex=clamp(abs(Fl)/Fmax-1,0,1.5)/1.5;Fl=sgn(Fl)*Fmax*(.9-.12*ex);Fy0*=S.race?(.66-.3*ex):.45;slip=Math.min(1,.45+ex*.5+abs(u)*.01);if(!front)spin=Math.max(spin,.35+ex*.65)}
    else{const rem=Math.sqrt(Fmax*Fmax-Fl*Fl);if(abs(Fy0)>rem)Fy0=sgn(Fy0)*rem}
    Fx=Fl;Fy=Fy0;const aa=abs(al);if(aa>.16)slip=Math.max(slip,Math.min(1,(aa-.16)*2.2)*Math.min(1,abs(u)/7))}
-  v.slip[i]=slip;if(slip>slipMax)slipMax=slip;
+  v.wslip[i]=slip;if(slip>slipMax)slipMax=slip;
   const bx=Fx*cd-Fy*sd,by=Fx*sd+Fy*cd;
   tmpF.x=bx*c-by*s;tmpF.y=bx*s+by*c;tmpP.x=px+lx*c-ly*s;tmpP.y=py+lx*s+ly*c;B.applyForce(tmpF,tmpP,false)}
- v.slipMax=slipMax;
+ v.slipMax=slipMax;v.slip=slipMax;
+ const pws=v.wheelspin;v.wheelspin+=(spin-v.wheelspin)*(spin>v.wheelspin?.3:.08);
+ if(S.race&&pws<.35&&v.wheelspin>=.35&&sp<14)W.event('burnout',v.x,v.y,20,{veh:v});
  // humpete underlag (krater, ruinhaug)
  if(v.surfBump>0&&sp>1.5&&Math.random()<.22){const J=m*v.surfBump*clamp(sp/15,.25,1)*.22;tmpF.x=rnd(-1,1)*J;tmpF.y=rnd(-1,1)*J;B.applyLinearImpulse(tmpF,B.getWorldPoint(PL.Vec2(rnd(-1,1),rnd(-.5,.5))),true);if(v.driver==='player'&&Math.random()<.35)E.shake(.035*v.surfBump)}
- // stabilitetshjelp (spiller): demper overdreven giring når håndbrekket ikke brukes
- if(v.driver==='player'&&!v.wrecked){if(hand)v.handT=0;else v.handT=(v.handT||0)+DT;
-  if(v.handT>.8&&sp>4&&v.gear>0){let wt=vx*Math.tan(v.delta)/S.wb;const wl=S.mu*GR/sp*1.05;wt=clamp(wt,-wl,wl);const ex=w-wt,th=.22;if(abs(ex)>th){B.applyTorque(-sgn(ex)*Math.min(abs(ex)-th,1.5)*B.getInertia()*7,false)}}}
+ // stabilitetshjelp (spiller): demper overdreven giring når håndbrekket ikke brukes. Racerbiler med drift-anlegg tillater mer sladd under gass.
+ if(isPl&&!v.wrecked&&As.stabilitet!==false){if(hand)v.handT=0;else v.handT=(v.handT||0)+DT;
+  if(v.handT>.8&&sp>4&&v.gear>0){let wt=vx*Math.tan(v.delta)/S.wb;const wl=S.mu*GR/sp*1.05;wt=clamp(wt,-wl,wl);const ex=w-wt,th=.22+(S.race?(S.drift||0)*.9*thr:0);if(abs(ex)>th){B.applyTorque(-sgn(ex)*Math.min(abs(ex)-th,1.5)*B.getInertia()*(S.race?5.5:7),false)}}}
 }
 
 /* ---------------- skade ---------------- */
@@ -200,10 +239,10 @@ function tearWheel(v,i){if(v.wheelOff[i])return;v.wheelOff[i]=true;v.flat[i]=tru
 VK.tearWheel=(v,i)=>tearWheel(v,i);
 function hurtVeh(v,amount,info){if(v.wrecked||amount<=0)return;v.hp-=amount;
  const z=info.zone;if(z){v.zone[z]=Math.min(1,v.zone[z]+amount/v.maxHp*1.6)}
- v.engine=clamp(v.engine-amount/v.maxHp*(z==='f'?1.25:info.type==='explosion'||info.type==='fire'?.9:.35),0,1);
+ v.engine=clamp(v.engine-amount/v.maxHp*(z==='f'?1.25:info.type==='explosion'||info.type==='fire'?.9:.35),0,1);if(v.spec.race&&v.hp>0)v.engine=Math.max(v.engine,.35);
  if(info.type==='explosion'&&amount>12){for(let i=0;i<4;i++)if(Math.random()<.4)v.flat[i]=true;breakLights(v,-1)}
  if(v.hp<=0){v.hp=0;v.engine=0;if(!v.burning)igniteVeh(v,info.type==='explosion'?rnd(.6,1.6):rnd(4,7))}
- else if(v.engine<.08&&!v.burning&&Math.random()<.5)igniteVeh(v,rnd(7,11))}
+ else if(v.engine<.08&&!v.burning&&!v.spec.race&&Math.random()<.5)igniteVeh(v,rnd(7,11))}
 function breakLights(v,which){ // which: 0 FL,1 FR,2 BL,3 BR, -1 alle, 'f'/'b'
  const list=which===-1?[0,1,2,3]:which==='f'?[0,1]:which==='b'?[2,3]:[which];let any=false;
  for(const i of list)if(v.lightsOk[i]){v.lightsOk[i]=false;any=true;const lx=(i<2?1:-1)*v.len/2,ly=(i&1?1:-1)*v.wid*.35,p=lw(v,lx,ly);W.fx.glass(p.x,p.y,6)}
@@ -232,7 +271,7 @@ function vehImpact(v,other,info,dir){ // dir: +1 hvis v er a
  const loc=wl(v,info.x,info.y),z=zoneOf(v,loc.x,loc.y);
  // normal inn mot bilen (lokal)
  let nx=-loc.x,ny=-loc.y;const nl=hyp(nx,ny)||1;nx/=nl;ny/=nl;
- const dmg=Math.pow(Math.max(0,dv-1.3),1.5)*.95/v.spec.tough*(other&&other.kind==='person'?.05:1);
+ const dmg=Math.pow(Math.max(0,dv-1.3),1.5)*.95/v.spec.tough*(other&&other.kind==='person'?.05:1)*(v.dmgMul||1)*(other&&other.soft!=null?other.soft:1);
  if(dmg>.3){hurtVeh(v,dmg,{zone:z,type:'crash',other});addDent(v,loc.x,loc.y,dv,nx,ny);v.hitT=W.t;
   if(z==='f'&&(dv>6||v.zone.f>.25))breakLights(v,loc.y<0?0:1);if(z==='b'&&(dv>6||v.zone.b>.25))breakLights(v,loc.y<0?2:3);
   if(dv>9&&(z==='f'||z==='b'))breakLights(v,z);
@@ -274,7 +313,7 @@ function igniteVeh(v,fuse){if(v.wrecked){if(!v.burning){v.burning=true;v.burnT=0
  if(v.burning){v.fuse=Math.min(v.fuse,v.burnT+fuse);return}
  v.burning=true;v.burnT=0;v.fuse=fuse*(v.spec.explosive?.7:1);
  W.event('fire',v.x,v.y,25,{ent:v});
- if(v===W.player.veh)W.toast('Bilen brenner – kom deg ut! (INN/UT)','#ff8a5a')}
+ if(v===W.player.veh&&!v.spec.race)W.toast('Bilen brenner – kom deg ut! (INN/UT)','#ff8a5a')}
 function explodeVeh(v){if(v.wrecked)return;v.wrecked=true;v.burning=true;v.burnT=0;v.fuse=1e9;v.wreckFire=rnd(14,26);v.hp=0;v.engine=0;v.siren=false;
  for(let i=0;i<4;i++)v.flat[i]=Math.random()<.7;breakLights(v,-1);
  const P=v.parts;for(const k of['hood','dl','dr','trunk','bf','bb'])if(P[k]&&Math.random()<.65){const z=k==='hood'||k==='bf'?'f':k==='dl'?'l':k==='dr'?'r':'b';v.zone[z]=1;looseParts(v,z,30)}
@@ -286,7 +325,8 @@ function explodeVeh(v){if(v.wrecked)return;v.wrecked=true;v.burning=true;v.burnT
  if(v.body)v.body.applyLinearImpulse(PL.Vec2(rnd(-1,1)*v.mass*1.5,rnd(-1,1)*v.mass*1.5),v.body.getWorldPoint(PL.Vec2(rnd(-1,1),rnd(-.5,.5))),true);
  W.explode(v.x,v.y,v.spec.boom*(v.cargo&&v.cargo.item==='drivstoff'?1.3:1),v);
  if(v.spec.explosive||(v.cargo&&v.cargo.item==='drivstoff')){for(let i=0;i<3;i++)W.ignite({x:v.x+rnd(-6,6),y:v.y+rnd(-6,6)},1.4)}
- if(wasPl){W.playerDown&&W.playerDown('eksplosjon')}}
+ W.event('wrecked',v.x,v.y,40,{veh:v});
+ if(wasPl&&!v.spec.race){W.playerDown&&W.playerDown('eksplosjon')}}
 
 /* ---------------- ruter ---------------- */
 function laneSeg(pts,ax,ay,bx,by,stopNode,skipStart){const dx=bx-ax,dy=by-ay,l=hyp(dx,dy)||1,ux=dx/l,uy=dy/l,rx=-uy,ry=ux,off=W.LANE,ins=W.RW/2+1.2;
@@ -443,6 +483,7 @@ function spawnTraffic(initial){const P=W.player;const p=randomRoadPoint(P.x,P.y,
 function trafficNewDest(v){const d=randomRoadPoint(v.x,v.y,140,420)||randomRoadPoint(W.SIZE/2,W.SIZE/2,0,300);if(!d){v.ai=null;return}
  aiGoTo(v,d.x,d.y,{},trafficNewDest)}
 function trafficUpdate(dt){VK.trafT-=dt;if(VK.trafT>0)return;VK.trafT=.45;VK.spawnedNow.length=0;const P=W.player;
+ if(W.trafficOff){for(const v of W.vehicles)if(v.traffic&&!v.racer&&v.driver!=='player')W.remove(v);return}
  const day=W.daylight(),h=W.clock%24,rush=(h>7&&h<9.5)||(h>15&&h<17.5)?1.2:1,target=Math.round((VK.trafficTarget!=null?VK.trafficTarget:(13+12*day)*rush));
  let n=0;for(const v of W.vehicles){if(!v.traffic)continue;
   const d=hyp(v.x-P.x,v.y-P.y);
@@ -461,6 +502,7 @@ function genParking(){const R=E.seed(4711),spots=[];const P0={x:W.player.x,y:W.p
     spots.push({x,y,a:ang,type,col:null,veh:null,gone:false,seed:R()})}}}
  VK.parkSpots=spots}
 function parkingUpdate(){const P=W.player;let active=0;
+ if(W.trafficOff){for(const s of VK.parkSpots){if(s.veh){if(!s.veh.driver)W.remove(s.veh);s.veh=null}}return}
  for(const s of VK.parkSpots){if(s.veh){const v=s.veh;
    if(v._dead||v.driver||v.wrecked||hyp(v.x-s.x,v.y-s.y)>1.2||v.hp<v.maxHp){if(v._dead){s.veh=null;s.gone=true}else{s.gone=true;s.veh=null;v.parkSpot=null;v.abandoned=true}continue}
    active++;if(hyp(s.x-P.x,s.y-P.y)>150&&!W.inView(s.x,s.y,6)){W.remove(v);s.veh=null}}}
@@ -708,7 +750,7 @@ function surfUpdate(v){let mu=1,rr=1,drag=0;const x=v.x,y=v.y,k=W.blockAt(x,y);
    else if(d.type==='dam'){if(hyp(x-d.x,y-d.y)<d.r){mu=.35;rr=6;drag=1.6;if(v.speed()>3&&Math.random()<.5)W.fx.water(x,y,0,-1,2)}}
    else if(d.type==='malmhaug'||d.type==='skrap'){if(abs(x-d.x)<d.w/2&&abs(y-d.y)<d.h/2){mu=.8;rr=d.type==='malmhaug'?9:6}}}}
  let bump=0;if(W.groundHooks&&W.groundHooks.length){for(const h of W.groundHooks){const g=h(x,y);if(g==='krater'){mu*=.8;rr=Math.max(rr,5);bump=.8;break}if(g==='ruin'){mu=Math.min(mu,.6);rr=Math.max(rr,13);drag=Math.max(drag,.4);bump=1.3;break}}}
- v.surfMu=mu;v.surfRR=rr;v.surfDrag=drag;v.surfBump=bump}
+ v.surfMu=mu;v.surfRR=rr;v.surfDrag=drag;v.surfBump=bump;v.surfaceGrip=mu;v.surface=drag>1?'vann':bump>0||rr>=6?'grus':mu<.75?'gress':'asfalt'}
 
 /* ---------------- tegning: kjøretøy ---------------- */
 function pathOutline(c,o){c.beginPath();c.moveTo(o[0],o[1]);for(let i=2;i<o.length;i+=2)c.lineTo(o[i],o[i+1]);c.closePath()}
@@ -738,8 +780,102 @@ function lamps(c,v,hx,hy,night){const lo=v.lightsOk,on=v.lights||night;
  for(let i=0;i<2;i++){const y=(i?1:-1)*hy*.68;c.fillStyle=lo[i]?(on?'#fffbe0':'#d8d6c4'):'#3a3a3a';c.fillRect(hx-.16,y-.17,.14,.34)}
  // baklys
  for(let i=2;i<4;i++){const y=(i&1?1:-1)*hy*.7;const br=v.brakeOn;c.fillStyle=lo[i]?(br?'#ff3a2a':on?'#c4221a':'#8a1d16'):'#2a2a2a';c.fillRect(-hx+.02,y-.18,.13,.36);if(v.revOn&&lo[i]){c.fillStyle='#f4f4f4';c.fillRect(-hx+.02,y-(i&1?.18:-.06),.13,.12)}}}
+/* ---------------- racerbiler: form og tegning i høy kvalitet ---------------- */
+// L = lokale proporsjoner per form (andel av halv lengde, hx): ws = frontrute nede, wr = takets front, rr = takets bak, rw = bakrute nede, cw = kabinbredde
+const RFORM={
+ hatch:{n:5,prof:x=>x>.55?1-.07*((x-.55)/.45)**2:1,ws:.32,wr:.02,rr:-.62,rw:-.86,cw:.8,nose:.92},
+ muscle:{n:5.5,prof:x=>.965+.035*Math.abs(x)**.7-(x>.8?.06*((x-.8)/.2)**2:0),ws:.18,wr:-.14,rr:-.5,rw:-.66,cw:.78,nose:.96},
+ rally:{n:5,prof:x=>x>.6?1-.08*((x-.6)/.4)**2:1-.02*Math.max(0,-x-.8)*5,ws:.3,wr:.0,rr:-.56,rw:-.76,cw:.8,nose:.93},
+ super:{n:3.4,prof:x=>x>0?1-.17*x**1.6:1-.02*(-x),ws:.34,wr:.12,rr:-.3,rw:-.48,cw:.72,nose:.84},
+ drift:{n:5,prof:x=>(x>.7?1-.1*((x-.7)/.3)**2:1)*(Math.abs(x+.5)<.25||Math.abs(x-.55)<.22?1:.975),ws:.22,wr:-.06,rr:-.48,rw:-.66,cw:.76,nose:.92},
+ gt:{n:4.6,prof:x=>(x>.6?1-.12*((x-.6)/.4)**1.6:1)*(x<-.2&&x>-.8?1:.975),ws:.16,wr:-.08,rr:-.46,rw:-.64,cw:.74,nose:.9},
+ rotary:{n:4,prof:x=>x>.3?1-.13*((x-.3)/.7)**1.5:1-.03*Math.max(0,-x-.6)*2.5,ws:.26,wr:.02,rr:-.44,rw:-.62,cw:.74,nose:.88},
+ pickup:{n:7,prof:x=>1-(x>.85?.05:0),ws:.42,wr:.2,rr:-.12,rw:-.16,cw:.86,nose:.98}};
+VK.RFORM=RFORM;
+function buildRaceOutline(v){const F=RFORM[v.spec.form]||RFORM.hatch,hx=v.len/2,hy=v.wid/2,N=40,pts=[],e=2/F.n;
+ for(let i=0;i<N;i++){const th=i/N*TAU,cc=cos(th),ss=sin(th),x=hx*sgn(cc)*Math.pow(abs(cc),e),xn=x/hx;let y=hy*sgn(ss)*Math.pow(abs(ss),e)*F.prof(xn);pts.push(x,y)}
+ v.base=new Float32Array(pts);v.outline=new Float32Array(pts)}
+function roundRectPath(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.lineTo(x+w-r,y);c.quadraticCurveTo(x+w,y,x+w,y+r);c.lineTo(x+w,y+h-r);c.quadraticCurveTo(x+w,y+h,x+w-r,y+h);c.lineTo(x+r,y+h);c.quadraticCurveTo(x,y+h,x,y+h-r);c.lineTo(x,y+r);c.quadraticCurveTo(x,y,x+r,y);c.closePath()}
+function raceWheels(c,v){const S=v.spec,hy=v.wid/2,tw=S.tireW||.3,tl=S.tireL||.72,WO=v.wheelOff,st=S.stance||0;
+ for(let i=0;i<4;i++){const x=i<2?S.wbF:-S.wbR,y=(i&1?1:-1)*(hy-tw/2+.07+st);
+  if(WO[i]){c.fillStyle='#55585c';c.beginPath();c.arc(x,y*.9,.17,0,TAU);c.fill();continue}
+  c.save();c.translate(x,y);if(i<2)c.rotate(v.delta);const fl=v.flat[i];c.fillStyle=fl?'#2a2a2a':'#111';roundRectPath(c,-tl/2,-tw/2-(fl?.03:0),tl,tw+(fl?.06:0),.07);c.fill();
+  c.fillStyle='rgba(255,255,255,.08)';c.fillRect(-tl/2+.06,-tw/2+.04,tl-.12,.05);if(i<2&&abs(v.delta)>.05){c.fillStyle=S.rim||'#9aa0a6';c.fillRect(-tl*.28,(i&1?-1:1)*tw*.28-.025,tl*.56,.05)}c.restore()}}
+function drawRaceBody(c,v,night){const S=v.spec,F=RFORM[S.form]||RFORM.hatch,L=S.look||{},hx=v.len/2,hy=v.wid/2,col=v.wrecked?'#2a2522':v.color,o=v.outline,P=v.parts;
+ raceWheels(c,v);
+ // karosseri
+ pathOutline(c,o);c.fillStyle=col;c.fill();
+ if(!v._grad||v._gradHy!==hy){const g=c.createLinearGradient(0,-hy,0,hy);g.addColorStop(0,'rgba(0,0,0,.42)');g.addColorStop(.16,'rgba(0,0,0,.08)');g.addColorStop(.36,'rgba(255,255,255,.13)');g.addColorStop(.5,'rgba(255,255,255,.2)');g.addColorStop(.64,'rgba(255,255,255,.1)');g.addColorStop(.85,'rgba(0,0,0,.12)');g.addColorStop(1,'rgba(0,0,0,.48)');v._grad=g;v._gradHy=hy;
+  const g2=c.createLinearGradient(-hx,0,hx,0);g2.addColorStop(0,'rgba(0,0,0,.25)');g2.addColorStop(.1,'rgba(0,0,0,0)');g2.addColorStop(.9,'rgba(0,0,0,0)');g2.addColorStop(1,'rgba(0,0,0,.22)');v._grad2=g2}
+ c.save();pathOutline(c,o);c.clip();
+ // striper og dekor (klippes til karosseriet)
+ const sc=L.col2||'#ffffff';
+ if(L.stripe==='dobbel'){c.fillStyle=sc;c.fillRect(-hx,-.36,v.len,.22);c.fillRect(-hx,.14,v.len,.22)}
+ else if(L.stripe==='bred'){c.fillStyle=sc;c.fillRect(-hx,-.3,v.len,.6);c.fillStyle=col;c.fillRect(-hx,-.05,v.len,.1)}
+ else if(L.stripe==='side'){c.fillStyle=sc;c.beginPath();c.moveTo(hx*.7,-hy);c.lineTo(-hx*.8,-hy);c.lineTo(-hx*.8,-hy+.2);c.lineTo(hx*.5,-hy+.2);c.closePath();c.fill();c.beginPath();c.moveTo(hx*.7,hy);c.lineTo(-hx*.8,hy);c.lineTo(-hx*.8,hy-.2);c.lineTo(hx*.5,hy-.2);c.closePath();c.fill()}
+ else if(L.stripe==='rally'){c.fillStyle=sc;c.beginPath();c.moveTo(hx,-hy);c.lineTo(hx*.2,-hy);c.lineTo(-hx*.3,hy);c.lineTo(hx*.5,hy);c.closePath();c.fill();c.fillStyle=L.col3||'#1b1b1b';c.beginPath();c.moveTo(hx*.15,-hy);c.lineTo(-.05,-hy);c.lineTo(-hx*.55,hy);c.lineTo(-hx*.35,hy);c.closePath();c.fill()}
+ else if(L.stripe==='flamme'){c.fillStyle=sc;c.beginPath();c.moveTo(hx,-hy*.7);for(let k=0;k<5;k++){const xx=hx-.3-k*.42;c.quadraticCurveTo(xx+.1,-hy*.15,xx-.35,-hy*(.65-k*.04));}c.lineTo(hx-2.4,hy*.65);for(let k=4;k>=0;k--){const xx=hx-.3-k*.42;c.quadraticCurveTo(xx+.1,hy*.15,xx+.1,hy*(.68-k*.04))}c.closePath();c.fill()}
+ else if(L.stripe==='splitt'){c.fillStyle=sc;c.fillRect(-hx,-hy,v.len*.5,hy*2);c.fillStyle='rgba(0,0,0,.2)';c.fillRect(-.02,-hy,.04,hy*2)}
+ c.fillStyle=v._grad;c.fillRect(-hx,-hy,v.len,v.wid);c.fillStyle=v._grad2;c.fillRect(-hx,-hy,v.len,v.wid);
+ c.restore();
+ c.strokeStyle='rgba(0,0,0,.55)';c.lineWidth=.05;pathOutline(c,o);c.stroke();
+ const ws=F.ws*hx,wr=F.wr*hx,rr=F.rr*hx,rw=F.rw*hx,cw=hy*F.cw,gl=glassCol(v),G=v.glass,sd=v.id*.137;
+ // panser
+ if(P.hood){c.strokeStyle='rgba(255,255,255,.16)';c.lineWidth=.035;c.beginPath();c.moveTo(ws+.15,-hy*.42);c.quadraticCurveTo(hx*.75,-hy*.36,hx*.95,-hy*.3);c.moveTo(ws+.15,hy*.42);c.quadraticCurveTo(hx*.75,hy*.36,hx*.95,hy*.3);c.stroke();
+  if(L.scoop){c.fillStyle='#151515';roundRectPath(c,ws+.25,-.24,.62,.48,.1);c.fill();c.fillStyle=shade(col,1.15);c.fillRect(ws+.3,-.24,.1,.48)}
+  if(L.vents){c.fillStyle='rgba(10,10,10,.75)';for(let k=0;k<4;k++){c.fillRect(ws+.3+k*.13,-hy*.55,.07,hy*.32);c.fillRect(ws+.3+k*.13,hy*.23,.07,hy*.32)}}}
+ else{c.fillStyle='#2e2e2e';c.fillRect(ws+.05,-hy*.72,hx-ws-.2,hy*1.44);c.fillStyle='#5a5a5a';c.fillRect(ws+.3,-hy*.38,.7,hy*.76);c.fillStyle='#1a1a1a';c.fillRect(hx-.6,-hy*.62,.28,hy*1.24)}
+ if(!P.trunk){c.fillStyle='#2a2a2a';c.fillRect(-hx+.12,-hy*.66,rw+hx-.2,hy*1.32)}
+ // kabin: frontrute, tak, bakrute, sideruter
+ const cw2=cw*.94;c.fillStyle=gl;c.beginPath();c.moveTo(ws,-cw);c.quadraticCurveTo(ws+.08,0,ws,cw);c.lineTo(wr,cw2);c.lineTo(rr,cw2);c.lineTo(rw,cw*.86);c.quadraticCurveTo(rw-.05,0,rw,-cw*.86);c.lineTo(rr,-cw2);c.lineTo(wr,-cw2);c.closePath();c.fill();
+ if(S.form!=='pickup'){c.fillStyle=shade(col,1.06);roundRectPath(c,rr,-cw2*.9,wr-rr,cw2*1.8,.16);c.fill();c.fillStyle='rgba(255,255,255,.14)';c.fillRect(rr+.12,-cw2*.55,wr-rr-.24,cw2*.3)}
+ else{c.fillStyle=shade(col,1.05);roundRectPath(c,rr,-cw2*.92,wr-rr,cw2*1.84,.12);c.fill();
+  // lasteplan
+  const bx0=-hx+.12,bx1=rw-.12;c.fillStyle='#3a3530';c.fillRect(bx0,-hy*.8,bx1-bx0,hy*1.6);c.strokeStyle='rgba(0,0,0,.35)';c.lineWidth=.05;for(let x=bx0+.3;x<bx1;x+=.32){c.beginPath();c.moveTo(x,-hy*.8);c.lineTo(x,hy*.8);c.stroke()}
+  c.fillStyle=shade(col,.85);c.fillRect(bx0,-hy*.86,bx1-bx0,.12);c.fillRect(bx0,hy*.74,bx1-bx0,.12);c.fillRect(bx0-.05,-hy*.86,.14,hy*1.72);
+  c.fillStyle='#6b5233';c.fillRect(bx0+.4,-.35,.9,.7);c.fillStyle='#8a6a40';c.fillRect(bx0+.45,-.3,.8,.6)}
+ glassFx(c,G.f,wr,-cw,ws,cw,sd);glassFx(c,G.b,rw,-cw*.86,rr,cw*.86,sd+.3);
+ if(G.f<2){c.fillStyle='rgba(255,255,255,.16)';c.beginPath();c.moveTo(ws-.06,-cw*.7);c.lineTo(ws-.2,-cw*.7);c.lineTo((ws+wr)/2-.15,cw*.2);c.lineTo((ws+wr)/2,cw*.2);c.closePath();c.fill()}
+ // speil
+ c.fillStyle=shade(col,.8);c.fillRect(ws-.18,-hy-.08,.16,.14);c.fillRect(ws-.18,hy-.06,.16,.14);
+ // takluke/luftinntak (rally) og startnummer
+ if(L.roofScoop&&S.form!=='pickup'){c.fillStyle='#161616';c.beginPath();c.moveTo(wr-.12,-.16);c.lineTo(wr-.12,.16);c.lineTo(wr-.5,.12);c.lineTo(wr-.5,-.12);c.closePath();c.fill()}
+ if(v.racer&&v.racer.num!=null&&L.number!==false){const nx=(rr+wr)/2;c.fillStyle='rgba(255,255,255,.92)';c.beginPath();c.arc(nx,0,.33,0,TAU);c.fill();c.save();c.translate(nx,0);c.rotate(Math.PI/2);c.fillStyle='#111';c.font='900 .42px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText(String(v.racer.num),0,.02);c.restore()}
+ // lyspanel foran (rally)
+ if(L.lightPod){for(let k=0;k<4;k++){const y=(k-1.5)*.34;c.fillStyle='#111';c.beginPath();c.arc(hx-.32,y,.13,0,TAU);c.fill();c.fillStyle=night?'#fffbe0':'#cfd2c0';c.beginPath();c.arc(hx-.32,y,.09,0,TAU);c.fill()}}
+ // spoiler
+ if(L.spoiler==='hoy'||L.spoiler==='vinge'){const sx=-hx+.28,sw=v.wid*.98,big=L.spoiler==='vinge';c.fillStyle='rgba(0,0,0,.35)';c.fillRect(sx-.16,-sw/2+.12,big?.42:.32,sw);
+  c.fillStyle='#1a1a1a';c.fillRect(sx+.02,-sw*.32,.12,.08);c.fillRect(sx+.02,sw*.32-.08,.12,.08);
+  c.fillStyle=L.wingCol||shade(col,.92);roundRectPath(c,sx-.06,-sw/2,big?.42:.3,sw,.05);c.fill();c.fillStyle='rgba(255,255,255,.22)';c.fillRect(sx+(big?.26:.16),-sw/2+.04,.06,sw-.08);c.fillStyle='#111';c.fillRect(sx-.08,-sw/2-.02,(big?.46:.34),.08);c.fillRect(sx-.08,sw/2-.06,(big?.46:.34),.08)}
+ else if(L.spoiler==='lav'){c.fillStyle=shade(col,.7);c.fillRect(-hx+.04,-hy*.78,.14,hy*1.56)}
+ else if(L.spoiler==='and'){c.fillStyle=shade(col,1.12);c.beginPath();c.moveTo(-hx+.05,-hy*.8);c.quadraticCurveTo(-hx-.12,0,-hx+.05,hy*.8);c.lineTo(-hx+.3,hy*.7);c.lineTo(-hx+.3,-hy*.7);c.closePath();c.fill()}
+ // støtfangere
+ c.fillStyle='#1c1c1c';if(P.bf){c.fillRect(hx*F.nose-.06,-hy*.6,.1,hy*1.2)}if(P.bb&&S.form!=='super'){c.fillRect(-hx+.0,-hy*.6,.08,hy*1.2)}
+ // lykter
+ const lo=v.lightsOk,on=v.lights||night;
+ for(let i=0;i<2;i++){const y=(i?1:-1)*hy*.66;if(!lo[i]){c.fillStyle='#333';c.fillRect(hx*F.nose-.22,y-.14,.16,.28);continue}c.fillStyle=on?'#fffbe6':'#e6e4d6';
+  if(L.lamp==='rund'){c.beginPath();c.arc(hx*F.nose-.2,y,.15,0,TAU);c.fill()}
+  else if(L.lamp==='smal'){c.save();c.translate(hx*F.nose-.2,y);c.rotate((i?1:-1)*.35);c.fillRect(-.22,-.05,.44,.1);c.restore()}
+  else{roundRectPath(c,hx*F.nose-.3,y-.13,.24,.26,.06);c.fill()}}
+ for(let i=2;i<4;i++){const y=(i&1?1:-1)*hy*.62;if(!lo[i])continue;const br=v.brakeOn;c.fillStyle=br?'#ff3a2a':on?'#c8231a':'#7e1a14';
+  if(L.tail==='bar'){c.fillRect(-hx+.04,i&1?0:-hy*.78,.1,hy*.78)}else{roundRectPath(c,-hx+.03,y-.16,.12,.32,.04);c.fill()}
+  if(v.revOn){c.fillStyle='#f4f4f4';c.fillRect(-hx+.04,y-.05,.1,.1)}}
+ // eksospotter
+ c.fillStyle='#3a3a3a';for(const e of (S.exhaust||[])){c.beginPath();c.arc(e.x+.02,e.y,.07,0,TAU);c.fill()}
+}
+function damageOverlay(c,v){const hx=v.len/2,hy=v.wid/2;
+ if(v.dents.length){for(const d of v.dents){const k=clamp(d.depth*2.2,0,.85);c.fillStyle=`rgba(0,0,0,${k*.3})`;c.beginPath();c.arc(d.x+d.nx*d.depth*.6,d.y+d.ny*d.depth*.6,d.r*.85,0,TAU);c.fill();c.fillStyle=`rgba(0,0,0,${k*.4})`;c.beginPath();c.arc(d.x+d.nx*d.depth*.7,d.y+d.ny*d.depth*.7,d.r*.45,0,TAU);c.fill();if(d.depth>.2){c.strokeStyle=`rgba(255,255,255,${k*.35})`;c.lineWidth=.04;c.beginPath();c.arc(d.x+d.nx*d.depth*.5,d.y+d.ny*d.depth*.5,d.r*.62,d.seed*6,d.seed*6+2.2);c.stroke()}
+  c.strokeStyle=`rgba(230,230,230,${k*.55})`;c.lineWidth=.04;c.beginPath();for(let j=0;j<3;j++){const a=d.seed*9+j*2.1,r=d.r*.5;c.moveTo(d.x+cos(a)*r*.2,d.y+sin(a)*r*.2);c.lineTo(d.x+cos(a+.4)*r,d.y+sin(a+.4)*r)}c.stroke()}}
+ if(v.parts.hood&&v.zone.f>.38){const k=clamp((v.zone.f-.38)*2,0,1);c.strokeStyle='rgba(0,0,0,.35)';c.lineWidth=.06;c.beginPath();for(let j=0;j<2+k*2;j++){const xx=hx-.4-j*.35*(1+k);c.moveTo(xx,-hy*.62);c.lineTo(xx-.18,-hy*.2);c.lineTo(xx+.05,hy*.2);c.lineTo(xx-.15,hy*.62)}c.stroke()}
+ if(!v.parts.dl){c.fillStyle='#1a1a1a';c.fillRect(-.5,-hy,1,.14)}if(!v.parts.dr){c.fillStyle='#1a1a1a';c.fillRect(-.5,hy-.14,1,.14)}
+ if(v.burning||v.wrecked){const k=v.wrecked?.55:clamp(v.burnT/12,0,.5);c.fillStyle=`rgba(15,10,8,${k})`;pathOutline(c,v.outline);c.fill()}}
+// enkel nitroflamme (hvis GRAFIKK ikke har W.fx.nitro)
+function drawNitroFlame(c,v){const S=v.spec,ex=S.exhaust&&S.exhaust.length?S.exhaust:[{x:-v.len/2,y:0}],f=.75+.25*Math.sin(W.t*60+v.id),L=(1.1+v.nitro*.6)*f;
+ c.save();c.globalCompositeOperation='lighter';for(const e of ex){c.save();c.translate(e.x-.05,e.y);const g=c.createLinearGradient(0,0,-L,0);g.addColorStop(0,'rgba(220,240,255,.95)');g.addColorStop(.25,'rgba(80,150,255,.85)');g.addColorStop(.7,'rgba(140,60,255,.35)');g.addColorStop(1,'rgba(60,0,120,0)');c.fillStyle=g;c.beginPath();c.moveTo(0,-.13);c.quadraticCurveTo(-L*.5,-.22*f,-L,0);c.quadraticCurveTo(-L*.5,.22*f,0,.13);c.closePath();c.fill();c.restore()}
+ E.drawGlow(c,-v.len/2-.4,0,1.6,'#5aa0ff',.5);c.restore()}
 function drawVehBody(c,v,night){const S=v.spec,st=S.style,hx=v.len/2,hy=v.wid/2,col=v.wrecked?'#2a2522':v.color;
  if(st==='tractor'){drawTractor(c,v,col,night);return}
+ if(st==='race'){drawRaceBody(c,v,night);damageOverlay(c,v);return}
  wheelRects(c,v);
  c.fillStyle=col;pathOutline(c,v.outline);c.fill();c.strokeStyle='rgba(0,0,0,.45)';c.lineWidth=.06;c.stroke();
  const hi=shade(col,1.12),lo=shade(col,.78),gl=glassCol(v);
@@ -808,14 +944,20 @@ function drawTractor(c,v,col,night){const S=v.spec,hx=v.len/2,hy=v.wid/2,rx=-S.w
  if(v.dents.length){for(const d of v.dents){c.fillStyle='rgba(0,0,0,.3)';c.beginPath();c.arc(d.x*.8,d.y*.6,d.r*.4,0,TAU);c.fill()}}
  if(v.burning||v.wrecked){c.fillStyle=`rgba(15,10,8,${v.wrecked?.55:.3})`;c.fillRect(-hx,-hy,v.len,v.wid)}}
 function drawVehicles(c){const night=1-W.daylight(),vis=VK.visV;vis.length=0;
- for(const v of W.vehicles){if(!v.body||v._dead)continue;if(W.inView(v.x,v.y,v.len))vis.push(v)}
- // skygger
- c.fillStyle='rgba(0,0,0,.3)';for(const v of vis){if(v.inWater)continue;c.save();c.translate(v.x+.28,v.y+.42);c.rotate(v.a);pathOutline(c,v.outline);c.fill();c.restore()}
- for(const v of vis){c.save();c.translate(v.x,v.y);c.rotate(v.a);
+ for(const v of W.vehicles){if(!v.body||v._dead)continue;if(W.inView(v.x,v.y,v.len+(v.z||0)*2))vis.push(v)}
+ // skygger (følger sola hvis W.sun finnes; høyde og hopp gir lengre, mykere skygge)
+ if(!W.carShadowsDrawn){const su=W.sun,sa=su&&su.a!=null?su.a:.98,el=su&&su.elev!=null?clamp(su.elev,.25,1.5):.95,sl=1/Math.tan(el),sx=cos(sa)*sl,sy=sin(sa)*sl,dk=su&&su.elev!=null&&su.elev<.05?.18:.32;
+  c.fillStyle='rgba(0,0,0,'+dk+')';for(const v of vis){if(v.inWater)continue;const z=v.z||0,h=(v.len>7?2.2:1.05)+z;c.save();c.translate(v.x+sx*h*.4+.08,v.y+sy*h*.4+.1);c.rotate(v.a);if(z>.05){const k=1+z*.04;c.scale(k,k);c.globalAlpha=Math.max(.3,1-z*.13)}pathOutline(c,v.outline);c.fill();c.restore()}}
+ for(const v of vis){c.save();const z=v.z||0;if(z>.01){const p=W.persp(v.x,v.y,z*2.2);c.translate(p.x,p.y);c.rotate(v.a);const k=1+z*.055;c.scale(k,k)}else{c.translate(v.x,v.y);c.rotate(v.a)}
   if(v.inWater){const sk=clamp((v.sinkT||0)/3.2,0,1);if(v.sunk){c.globalAlpha=.32;c.fillStyle='#0c1c26';pathOutline(c,v.outline);c.fill();c.globalAlpha=1;c.restore();continue}
    const s2=1-sk*.12;c.scale(s2,s2);c.globalAlpha=1-sk*.55;drawVehBody(c,v,night>.4);c.globalAlpha=1;c.fillStyle=`rgba(22,62,88,${.15+sk*.7})`;pathOutline(c,v.outline);c.fill();c.restore();continue}
-  if(v.bumpVis&&W.t-v.bumpVis<.12)c.translate(0,-.04);drawVehBody(c,v,night>.4);c.restore()}}
-VK.visV=[];
+  if(v.bumpVis&&W.t-v.bumpVis<.12)c.translate(0,-.04);
+  if(v.landT&&W.t-v.landT<.25){const k=1-(W.t-v.landT)/.25,sq=clamp((v.landImp||0)/40,0,.06)*k;c.scale(1+sq,1+sq*1.5)}
+  if(v.ghostT>0)c.globalAlpha=.45+.25*Math.sin(W.t*20);
+  drawVehBody(c,v,night>.4);
+  if(v.nitroOn&&!v.wrecked&&!W.fx.nitro)drawNitroFlame(c,v);
+  c.globalAlpha=1;c.restore()}}
+VK.visV=[];VK.drawVehBody=drawVehBody;VK.buildRaceOutline=buildRaceOutline;VK.SPEC=SPEC;VK.updateCargoMass=updateCargoMass;
 
 /* ---------------- lys fra kjøretøy (registreres i update) ---------------- */
 function vehLights(v,night){if(!W.inView(v.x,v.y,25))return;const a=v.a,c=cos(a),s=sin(a),hx=v.len/2,hy=v.wid/2;
@@ -940,20 +1082,21 @@ function vehFrame(v,dt,night){if(!v.body||v._dead)return;
  if(v.wrecked&&!v.burning&&vis&&Math.random()<dt*1.2){W.fx.smoke(v.x,v.y,.6,'#555')}
  // dekkspor og hvin
  if(vis&&v.slipMax>.28){for(let i=0;i<4;i++){const lx=i<2?v.spec.wbF:-v.spec.wbR,ly=(i&1?1:-1)*v.spec.track/2,p=lw(v,lx,ly);
-   if(v.slip[i]>.28){const o=v.wp[i];if(o&&hyp(o.x-p.x,o.y-p.y)<3)W.fx.skid(o.x,o.y,p.x,p.y,v.len>7?.32:.24,Math.min(.55,v.slip[i]*.7));if(!o)v.wp[i]={x:p.x,y:p.y};else{o.x=p.x;o.y=p.y}
-    if(Math.random()<dt*v.slip[i]*6)W.fx.smoke(p.x,p.y,.35*v.slip[i],'#cfcfcf')}else v.wp[i]=null}
+   if(v.wslip[i]>.28){const o=v.wp[i];if(o&&hyp(o.x-p.x,o.y-p.y)<3)W.fx.skid(o.x,o.y,p.x,p.y,v.len>7?.32:.24,Math.min(.55,v.wslip[i]*.7));if(!o)v.wp[i]={x:p.x,y:p.y};else{o.x=p.x;o.y=p.y}
+    if(Math.random()<dt*v.wslip[i]*(v.racer?13:6)){if(W.fx.tireSmoke)W.fx.tireSmoke(p.x,p.y,v.wslip[i],null,v);else W.fx.smoke(p.x,p.y,.35*v.wslip[i]*(v.racer?1.7:1),'#d4d4d4')}}else v.wp[i]=null}
   if(v!==W.player.veh&&W.sfx.tire)W.sfx.tire(v.x,v.y,v.slipMax*.6)}
  else{v.wp[0]=v.wp[1]=v.wp[2]=v.wp[3]=null}
  if(vis){const spd=v.speed();for(let i=0;i<4;i++){if(v.wheelOff[i]&&spd>1.5&&!v.inWater){const p=lw(v,i<2?v.spec.wbF:-v.spec.wbR,(i&1?1:-1)*v.wid*.42);if(Math.random()<dt*(10+spd*2))W.fx.sparks(p.x,p.y,-v.lastV.x,-v.lastV.y,Math.round(2+spd*.25));W.sfx.scrape(p.x,p.y,clamp(spd/18,.15,.85));const G=v.gp||(v.gp=[]),o=G[i];if(o&&hyp(o.x-p.x,o.y-p.y)<3)W.fx.skid(o.x,o.y,p.x,p.y,.07,.35,'#a9a6a0');G[i]={x:p.x,y:p.y}}
    else if(v.flat[i]&&spd>7&&Math.random()<dt*spd*.4){const p=lw(v,i<2?v.spec.wbF:-v.spec.wbR,(i&1?1:-1)*v.wid/2);W.fx.sparks(p.x,p.y,-cos(v.a),-sin(v.a),3)}}
   if(v.driver&&!v.wrecked&&v.engine>0&&v.load>.5&&Math.random()<dt*7){const p=lw(v,-v.len/2-.1,v.wid*.3);W.fx.exhaust(p.x,p.y,-cos(v.a),-sin(v.a),v.engine<.3)}}
  vehLights(v,night);
- const isPl=v===W.player.veh,wantEng=v.driver&&!v.wrecked&&v.engine>0&&v.fuel>0&&(isPl||(VK.hasFx&&camDist(v.x,v.y)<60));
- if(wantEng){if(!v.eng){try{v.eng=W.sfx.engine(v)}catch(e){v.eng=null}}if(v.eng)v.eng.set(clamp(v.rpm,0,1),v.load||0,isPl&&v.load>.9&&v.gear===1?.3:0)}else if(v.eng){try{v.eng.stop()}catch(e){}v.eng=null}
+ if(v.nitroOn&&!v.wrecked&&vis&&W.fx.nitro){try{W.fx.nitro(v)}catch(e){}}
+ const isPl=v===W.player.veh,wantEng=v.driver&&!v.wrecked&&v.engine>0&&v.fuel>0&&(isPl||((VK.hasFx||v.racer)&&camDist(v.x,v.y)<(v.racer?90:60)));
+ if(wantEng){if(!v.eng){try{v.eng=W.sfx.engine(v)}catch(e){v.eng=null}}if(v.eng)v.eng.set(clamp(v.rpm,0,1),v.load||0,v.spec.turbo?v.boost:isPl&&v.load>.9&&v.gear===1?.3:0)}else if(v.eng){try{v.eng.stop()}catch(e){}v.eng=null}
  // AI kjører aldri ut i vann (elvebredd, kollapset bro) – gjelder også utrykning og politijakt
  if(v.driver==='ai'&&!v.inWater&&W.river&&v.y>W.river.y0-45&&v.y<W.river.y1+45){const lv=v.body.getLinearVelocity(),sp=hyp(lv.x,lv.y);if(sp>.4){const ux=lv.x/sp,uy=lv.y/sp,d=v.len/2+1.2+sp*sp/12;v.waterAhead=W.groundAt(v.x+ux*d,v.y+uy*d)==='water'&&W.groundAt(v.x,v.y)!=='water'}else v.waterAhead=false}else v.waterAhead=false;
  if(v.ai)aiUpdate(v,dt);
- else if(v.driver==='ai'&&!v.traffic){v.ctrl.throttle=0;v.ctrl.brake=0;v.ctrl.hand=true}}
+ else if(v.driver==='ai'&&!v.traffic&&!v.racer){v.ctrl.throttle=0;v.ctrl.brake=0;v.ctrl.hand=true}}
 
 /* ---------------- brannbil: vannkanon ---------------- */
 function sprayWater(v,tx,ty){if(!v||v.wrecked)return false;const p=lw(v,v.len*.15,0),dx=tx-p.x,dy=ty-p.y,d=hyp(dx,dy);if(d>26)return false;

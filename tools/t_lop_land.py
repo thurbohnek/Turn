@@ -1,0 +1,13 @@
+async def sim(pg,n):await pg.evaluate(f"(()=>{{for(let i=0;i<{n};i++){{E.rt+=1/30;GAME.update(1/30,1/30)}}}})()")
+async def run(pg):
+    await pg.wait_for_timeout(800)
+    await pg.mouse.click(300,200)
+    await pg.wait_for_timeout(700)
+    await pg.screenshot(path='shots/lop_l_main.png')
+    await pg.evaluate("W.raceUI.go('quick')");await pg.wait_for_timeout(500);await pg.screenshot(path='shots/lop_l_quick.png')
+    await pg.evaluate("W.raceUI.go('garage')");await pg.wait_for_timeout(700);await pg.screenshot(path='shots/lop_l_garage.png')
+    await pg.evaluate("W.raceUI.startRace({t:'stal',type:'bane',laps:2,opp:7})")
+    await sim(pg,60);await pg.wait_for_timeout(200);await pg.screenshot(path='shots/lop_l_count.png')
+    await sim(pg,120)
+    await pg.evaluate("const v=W.player.veh;v.driver='ai';if(v.racer)v.racer.aiOn=true")
+    await sim(pg,400);await pg.wait_for_timeout(200);await pg.screenshot(path='shots/lop_l_race.png')
