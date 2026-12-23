@@ -727,7 +727,7 @@ W.mods.push({name:'race',order:60,
 let lastHits=[];
 function dispatchTap(x,y,drag){for(let i=lastHits.length-1;i>=0;i--){const h=lastHits[i];if(x>=h.x&&x<=h.x+h.w&&y>=h.y&&y<=h.y+h.h){if(drag&&!(h.o&&h.o.drag))return true;h.fn(x,y);return true}}return false}
 Object.assign(GAME,{key:'sving_race',name:'Sving',sub:'Gatekamp',col:'#ffb83d',startText:'TRYKK FOR Å STARTE',
- how:['Gatebilløp i byen – åtte baner, fire klasser','Venstre tommel styrer · GASS, BREMS, HÅNDBREKK og NITRO til høyre','Tastatur: WASD/piler · Space · Shift/N'],
+ how:['Gatebilløp i byen – åtte baner, fire klasser','Venstre tommel styrer','Gass, brems, håndbrekk og nitro til høyre','Tastatur: WASD/piler · Space · Shift/N'],
  titleExtra(c){},titleTap(){return false},
  init(){load();setDefaults();W.raceMode=false;W.reset();const cd=W.camDirector;cd.active=true;cd.reset(W.SIZE/2,W.SIZE/2);cd.cinematic('menu',{cx:W.SIZE*.5,cy:W.SIZE*.5,r:170,z:.62,a0:1});W.clock=18.6;W.input.locked=true;applyQuality()},
  start(){applyVolume();R.go('main')},

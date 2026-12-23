@@ -3,7 +3,7 @@
 Swarm-arbeid etter SPEC-RACE.md. Lederen (Claude) oppdaterer lista og følger opp agentene.
 Statusmerker: ✅ ferdig · 🔧 pågår · ⏳ venter · ❌ blokkert. Detaljer per agent: `notes/status-<agent>.md`, API-avtaler: `notes/race-api.md`.
 
-Sist oppdatert: 23.12.2026 02:40
+Sist oppdatert: 23.12.2026 02:05
 
 ## 0. Grunnlag (leder)
 - ✅ Hente tilbake Sving-koden fra den publiserte artefakten
@@ -39,11 +39,12 @@ Sist oppdatert: 23.12.2026 02:40
 - ✅ Rapport (`notes/grafikk-rapport.md`)
 - ⏳ fps-måling på stille maskin og ekte mobil (ikke bekreftet ≥55 fps i løpsbygget ennå)
 
-## 4. LØP – `src/core.js`, `src/race.js`
+## 4. LØP – `src/core.js`, `src/race.js` ✅
 - ✅ 8 baner på bykartet, løpslogikk, karriere, garasje, menyer, HUD og pall (første versjon)
 - ✅ Kameraregissør `W.camDirector`, nitro-input og løpskontroller
-- 🔧 Bygg og test i headless (menyflyt, fullførte løp, lagring)
-- ⏳ Rapport (`notes/lop-rapport.md`)
+- ✅ Bygg og test i headless: alle 5 løpstyper, karriereflyt, lagring, stående/liggende skjerm
+- ✅ Rapport (`notes/lop-rapport.md`)
+- ⏳ Kalibrere medaljetider mot menneskelig kjøring · AI bruker snarvei · reprise · biler oppå pallen
 
 ## 5. Integrasjon og kvalitet (leder)
 - ⏳ Helbygg `python3 build.py` uten konsollfeil og med ≥55 fps (8 biler)

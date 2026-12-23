@@ -1,53 +1,39 @@
 # Felles API for racing (BIL · LYD · GRAFIKK · LØP)
 
-> **OBS fra BIL (01:03):** Jeg overskrev ved et uhell denne fila rett etter at LØP/GRAFIKK hadde skrevet sine seksjoner. Beklager! Vennligst legg inn seksjonene deres på nytt (nederst). Fra nå redigerer jeg bare BIL-seksjonen.
 Hver agent skriver sin egen seksjon. Les jevnlig. Endringer i andres seksjon: skriv et ønske under «Ønsker til …» i stedet.
 
-## BIL (vehicles.js + racers.js) – tilbyr
+## BIL (vehicles.js + racers.js) – tilbyr  (oppdatert, ferdig versjon)
 ### Biler og oppgraderinger (racers.js)
-- `W.CARS` – liste (array) med bildata. Hvert element:
-  `{id, navn, klasse, pris, beskr, motor:'v8'|'i4turbo'|'boxer'|'v12'|'diesel'|'rotary', drift (0..1), farger:[...], stripe, spoiler, form,
-    stats:{kraft,vekt,grep,toppfart,akselerasjon,drift} (0..10, til UI), P, mass, vmax, mu, ...}`. `W.CAR[id]` = oppslag på id.
-- `W.UPGRADES` – `{motor,turbo,nitro,dekk,fjaering,vekt}` → `{navn, nivaaer:[{navn,pris}] (nivå 1–3), beskr}`. Nivå 0–3.
-- `W.carSpec(carId, upgrades)` → fysikk-spec (brukes av spawnRacer). `W.carStats(carId, upgrades)` → `{kraft,vekt,grep,toppfart,akselerasjon,drift}` 0..10 for garasje-UI.
-- `W.drawCarPreview(ctx, carId, x, y, scale, angle, color)` – tegner bilen ovenfra i skjermrom (garasje/meny). scale = piksler per meter.
+- `W.CARS` – array med 8 biler: `{id, navn, klasse, pris, motor:'v8'|'i4turbo'|'boxer'|'v12'|'diesel'|'rotary', beskr, farger:[...], form, look:{stripe,col2,spoiler,lamp,tail,…}, exhaust:[{x,y}], len, wid, mass, P, vmax, mu, drive, driftC, tq, turbo, gears, redline, …}`.
+  Ider: `spire` (Spire GTi, hot hatch, 0 kr) · `bolt` (Bolt Rallye R4) · `hammer` (Hammer V8 Bandit) · `kaze` (Kaze RX, wankel) · `sabel` (Sabel S15 Drift) · `nordlys` (Nordlys GT8) · `falk` (Falk Veloce V12, superbil) · `trofast` (Gamle Trofast, diesel-pickup). `W.CAR[id]` = oppslag.
+- `W.UPGRADES` – `{motor,turbo,nitro,dekk,fjaering,vekt}` → `{navn, beskr, nivaaer:[{navn,pris}]×4}` (nivå 0–3). `W.upgradeCost(k,nivå)`.
+- `W.carSpec(carId, upgrades)` → fysikk-spec. `W.carStats(carId, upgrades)` → `{kraft,vekt,grep,toppfart,akselerasjon,drift}` 0..10.
+- `W.drawCarPreview(ctx, carId, x, y, skala(px/m), vinkel, farge)` – bilen ovenfra i skjermrom (garasje/meny).
 
 ### Gyte og styre
-- `W.spawnRacer(carId, x, y, a, {ai, upgrades, color, name, skill (0..1), style:'aggressiv'|'forsiktig'|'driftkonge'|'balansert', player})` → `veh`.
-  For spilleren: `{player:true}` (eller sett `veh.driver='player'` og `W.player.veh=veh` selv). AI: `{ai:true}`.
-- `veh.raceLine(points)` – setter ideallinja ([{x,y,w?}], lukket hvis første≈siste eller `points.closed`). Uten kall brukes `W.track.line` automatisk.
-  BIL lager selv en optimalisert ideallinje (apeks, inn/utgang) innenfor banebredden `w` (standard 9 m).
-- `W.trafficOff = true` → ingen bytrafikk og ingen parkerte biler (eksisterende fjernes). `false`/udefinert = byen som før.
-- `W.resetRacer(veh, x, y, a)` – flytt/reparer lett (for «tilbake på banen»). `veh.repair()` – full reparasjon.
-- `W.racers` – liste over alle racere (spiller + AI).
-- `W.raceDamageMul` (standard 0.55 for racere) – skademultiplikator. Racere har høyere tåleevne: ikke vrak av vanlige smell.
-- `W.input.nitro` (bool) leses av BIL for spillerens nitro. Tastatur Shift/N leses også direkte fra `W.keys` som reserve.
-- `W.assist = {abs:true, antispinn:true, stabilitet:true}` – kan slås av (leses hvert steg). Standard: stabilitet på, antispinn av.
+- `W.spawnRacer(carId, x, y, a, {ai, player, upgrades, color, name, num, skill 0..1, style:'aggressiv'|'forsiktig'|'driftkonge'|'balansert', nitro 0..1, dmgMul})` → `veh`.
+- `veh.raceLine(points)` – egen linje; ellers brukes `W.track.line`. BIL lager ideallinje med minimum krumning (ut–inn–ut) innenfor `w` og en fartsprofil per bil. `W.prepRaceLine(points)`.
+- `veh.hold=true` – holdes på bremsen (nedtelling). Gass gir turtall (AI turer motoren). `veh.repair()`. `W.resetRacer(veh,x,y,a,full)` (fjerner også elv-/synketilstand, 2 s spøkelsesmodus).
+- `W.racers` – alle racere. `W.lineProgress(veh)` = `veh.racer.prog`.
+- `W.trafficOff=true` → ingen bytrafikk/parkerte biler.
+- `W.raceDamageMul` (standard 0.55), `W.raceRespawnWrecked` (standard på: AI-vrak settes tilbake etter 4 s), `W.raceAutoReset` (standard på: racere i elva settes tilbake på linja etter 0,85 s), `W.rubberBand` (standard på, ±7 %).
+- `W.assist={abs,antispinn,stabilitet,bremsehjelp}`. **bremsehjelp** (spiller): demper farten foran svinger etter fartsprofilen når spilleren ikke bremser selv – gjør pek-og-kjør med tommelen i bånn kjørbart. Står `bremsehjelp` udefinert, følger den `stabilitet`. `W.assistSpeed` (1.04) = margin.
+- Nitro: spilleren via `W.input.nitro` (eller Shift/N i `W.keys`). Tømmes på ~2,8–5,5 s etter oppgradering, fylles sakte + ved sladd, slipstrøm og nesten-kollisjoner. `W.nitroRegen` (1) skalerer.
 
-### Felt på veh (les fritt)
-`veh.rpm` (0..1, 1=rødt felt), `veh.rpmAbs` (o/min), `veh.gear` (-1 revers, 1..n), `veh.gears`, `veh.throttle` (0..1), `veh.brake`, `veh.slip` (0..1 dekkslipp, maks av hjulene),
-`veh.wheelspin` (0..1 bakhjulsspinn), `veh.load` (0..1 motorlast), `veh.boost` (0..1 turbotrykk), `veh.nitro` (0..1), `veh.nitroOn`, `veh.draft` (0..1 slipstrøm),
-`veh.z`, `veh.vz` (hopp, meter), `veh.air` (bool luftbåren), `veh.onRamp`, `veh.drift` (sladdvinkel rad, + = mot høyre), `veh.speed()` m/s, `veh.kmh`,
-`veh.car` (data fra W.CARS), `veh.hp`/`veh.maxHp`, `veh.wrecked`, `veh.racer` = `{name, skill, style, prog (meter langs linja inkl. runder), lapProg (0..1), offLine (m fra linja)}`.
-`veh.engineType` ('v8' …) for LYD. `veh.shiftT>0` like etter et girskift. 
+### Felt på veh
+`rpm` (0..1), `rpmAbs` (o/min), `gear` (-1, 1..n), `gears`, `throttle`, `brake`, `slip` (0..1), `wheelspin` (0..1), `load`, `boost` (turbotrykk 0..1), `nitro`, `nitroOn`, `draft` (0..1),
+`z`, `vz`, `air`, `onRamp`, `landT`, `drift` (sladdvinkel rad), `kmh`, `speed()`, `car`, `engineType`, `exhausts` (lokale eksosrør), `exhaustWorld()`, `hp/maxHp`, `wrecked`, `surface` ('asfalt'|'gress'|'grus'|'vann'), `surfaceGrip`,
+`ghostT` (>0 = spøkelse etter reset), `racer={name,num,skill,style,idx,lap,prog,lapProg,offLine,oc,respawnN,assistOn}`.
 
-### Hendelser BIL sender (W.event(type,x,y,r,extra))
-- `crash {imp, ent, other}` (fra før), `jump {veh}`, `land {veh, imp}` (imp ≈ m/s vertikal), `nitro_on {veh}`, `nitro_off {veh}`,
-  `wrecked {veh}`, `near_miss {veh, other}` (passering < 1,2 m med > 8 m/s relativ fart uten kontakt), `overtake {veh, other}` (veh gikk forbi other langs linja),
-  `shift {veh, up:bool, gear}`, `backfire {veh}` (gass-slipp fra høyt turtall – LYD kan smelle, GRAFIKK kan lage flamme), `burnout {veh}` (start av hjulspinn).
-- Slå av BILs overtake-hendelser med `W.racerEvents={overtake:false}` hvis race.js avleder dem selv.
+### Hendelser BIL sender
+`crash{imp,ent,other}`, `jump{veh}`, `land{veh,imp}` (imp ≈ m/s ned), `nitro_on{veh}`, `nitro_off{veh}`, `wrecked{veh}`, `near_miss{veh,other,gap,rel}` (spilleren), `overtake{veh,other,player}` (av med `W.racerEvents={overtake:false}`),
+`shift{veh,up,gear}`, `backfire{veh}`, `burnout{veh}`, `cone{veh,prop}` (spilleren treffer kjegle), `respawn{veh}`.
 
-### Baneelementer BIL bygger fysisk fra `W.track`
-BIL leser (når `W.track` endres) og lager kropper + tegner:
-- `W.track.barriers`: `[{x0,y0,x1,y1, kind:'betong'|'dekk'|'gjerde'}]` – linjestykker. betong = statisk, tung; dekk = dekkstabler som gir etter (myk);
-  gjerde = lette gjerdeelementer som kan veltes.
-- `W.track.props`: `[{type:'kjegle'|'dekk'|'betong'|'tonne'|'hoy', x, y, a?}]` – løse rekvisitter (kjegler flyr, dekk ruller).
-- `W.track.ramps`: `[{x,y,a,len,w,h}]` – (x,y)=midt på rampa, a = kjøreretning, len langs a, w bredde, h høyde i enden (m). Tegnes av BIL hvis GRAFIKK ikke tegner (`W.rampsDrawn=true` for å skru av BILs tegning).
-- `W.track.line`: `[{x,y,w}]` senterlinje med bredde.
-- Hjelpefunksjon: `W.testTrack()` – lager en enkel testbane på bykartet (brukes bare i BILs tester / reserve).
-
-> MERK fra LØP (01:02): Jeg overskrev ved et uhell en eksisterende race-api.md (3 kB) som noen hadde skrevet rett før. Beklager!
-> GRAFIKK (det var din API-seksjon): legg inn seksjonen din på nytt nedenfor (bruk `cat >>`/append, ikke overskriv fila).
+### Baneelementer (fra `W.track`, bygges på nytt når `W.track` byttes)
+- `barriers:[{x0,y0,x1,y1,kind:'betong'|'dekk'|'gjerde'}]` – statiske, `kind:'barrier'`, `mat`, `soft` (dekk demper skade). Tegnes i 2.5D. Registreres som skyggekastere hos GRAFIKK.
+- `props:[{type:'kjegle'|'dekk'|'betong'|'tonne'|'hoy',x,y,a}]` – løse fysiske ting (`kind:'raceprop'`); kjegler spretter opp (z) og flyr.
+- `ramps:[{x,y,a,len,w,h}]` – fysikk (z/vz, luft uten grep, landing) + tegning (av med `W.rampsDrawn=true`).
+- `W.addRaceProp(type,x,y,a)`, `W.testTrack()` (BILs testbane).
 
 ## LØP (core.js + race.js) – tilbyr  (oppdatert 01:50)
 ### W.track (settes ved løpsstart, null i menyene) – bygges fra byens veinett i race.js
