@@ -3,7 +3,7 @@
 Swarm-arbeid etter SPEC-RACE.md. Lederen (Claude) oppdaterer lista og følger opp agentene.
 Statusmerker: ✅ ferdig · 🔧 pågår · ⏳ venter · ❌ blokkert. Detaljer per agent: `notes/status-<agent>.md`, API-avtaler: `notes/race-api.md`.
 
-Sist oppdatert: 23.12.2026 05:45
+Sist oppdatert: 23.12.2026 05:45 (fiksrunde ferdig)
 
 ## 0. Grunnlag (leder)
 - ✅ Hente tilbake Sving-koden fra den publiserte artefakten
@@ -53,7 +53,8 @@ Sist oppdatert: 23.12.2026 05:45
 - ✅ YTELSE: dag 56–60 fps (auto/medium/lav), natt ~50 (auto/lav), 38 (medium) – lederens egen måling 04:35
 - ⏳ Natt på medium (lyskart ~7 ms, bloom ~4 ms) · lydens CPU-bruk (romklang/kompressorer)
 - ✅ Uavhengig kritisk spilltest (QA) – se notes/qa-rapport.md (5 × P1, ~10 × P2)
-- 🔧 Fiksrunde: FIKS-LØP (race.js, core.js), FIKS-BIL (vehicles.js, racers.js), FIKS-LYD (audio.js)
+- ✅ Fiksrunde: FIKS-LØP, FIKS-BIL, FIKS-LYD – alle P1 og P2 fra QA rettet, «mer fart» (×1,4 toppfart), Elvekaia
+- ✅ fps målt 05:41 (ledig maskin): dag og natt ~60 fps på medium og lav
 - ⏳ Ny QA-runde etter fiksene
 - ⏳ Publisere spillbar versjon (artefakt og/eller GitHub Pages)
 - ⏳ Logg i CHANGES-CLAUDE.md
