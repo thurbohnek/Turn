@@ -13,10 +13,11 @@ function mk(w,h){const c=document.createElement('canvas');c.width=Math.max(1,w|0
 /* =====================================================================
    KVALITET
    ===================================================================== */
+// dpr: tak på lerretsoppløsningen per kvalitet (programvare-raster og svake GPU-er er pikselbundne; HUD-tekst holdes skarp nok på 1,5)
 const QS={
- 'høy':  {sh:.5, small:1,bloom:2,blur:3,grade:2,flare:1,gl:1,win:1,ao:1},
- medium: {sh:.3,small:1,bloom:1,blur:0,grade:1,flare:1,gl:0,win:1,ao:1},
- lav:    {direct:1,sh:.25,small:0,bloom:0,blur:0,grade:0,flare:0,gl:0,win:1,ao:0}};
+ 'høy':  {dpr:2,sh:.5, small:1,bloom:2,blur:3,grade:2,flare:1,gl:1,win:1,ao:1},
+ medium: {dpr:1.5,direct:1,sh:.3,small:1,bloom:1,blur:0,grade:1,flare:1,gl:0,win:1,ao:1}, // direkte skygger: skalert skyggelag koster ~8 ms ved programvare-raster
+ lav:    {dpr:1.25,direct:1,sh:.25,small:0,bloom:0,blur:0,grade:0,flare:0,gl:0,win:1,ao:0}};
 const ORDER=['lav','medium','høy'];
 let saved=null;try{saved=localStorage.getItem('sving_quality')}catch(e){}
 const RS={_q:saved&&QS[saved]?saved:'høy',auto:!(saved&&QS[saved]),post:{bloom:1,grade:1,vignette:1,ca:1,blur:1},carShadows:true,drawRamps:false,
@@ -56,19 +57,27 @@ function updSun(){const T=W.track;if(T){let h=null;if(ok(T.clock))h=T.clock;else
 /* =====================================================================
    SKYGGELAG (lavoppløst offscreen, verdenskoordinater)
    ===================================================================== */
-function mkLayer(M){return{cv:null,x:null,M,s:.5,
+// Lavoppløst lag med skitne fliser (E.tiles): bare fliser med innhold viskes og blittes (skalert fullskjerm-blit er dyrt i programvare).
+function mkLayer(M){return{cv:null,x:null,M,s:.5,tm:E.tiles(16),k:1,ex:0,ey:0,
  begin(s){this.s=s;const M=this.M,w=Math.ceil((E.W+2*M)*s),h=Math.ceil((E.H+2*M)*s);if(!this.cv){this.cv=mk(w,h);this.x=this.cv.getContext('2d')}
-  if(this.cv.width!==w||this.cv.height!==h){this.cv.width=w;this.cv.height=h}const X=this.x;X.setTransform(1,0,0,1,0,0);X.globalAlpha=1;X.globalCompositeOperation='source-over';X.clearRect(0,0,w,h);
-  const k=W.cam.z*s;X.setTransform(k,0,0,k,(E.W/2+M)*s-W.cam.x*k,(E.H/2+M)*s-W.cam.y*k);return X},
- end(c,a){const z=W.cam.z,M=this.M;c.globalAlpha=a;c.imageSmoothingEnabled=true;c.drawImage(this.cv,W.cam.x-(E.W/2+M)/z,W.cam.y-(E.H/2+M)/z,(E.W+2*M)/z,(E.H+2*M)/z);c.globalAlpha=1}}}
+  if(this.cv.width!==w||this.cv.height!==h){this.cv.width=w;this.cv.height=h}const X=this.x;X.setTransform(1,0,0,1,0,0);X.globalAlpha=1;X.globalCompositeOperation='source-over';this.tm.reset(w,h);this.tm.clearPrev(X);
+  const k=W.cam.z*s;this.k=k;this.ex=(E.W/2+M)*s-W.cam.x*k;this.ey=(E.H/2+M)*s-W.cam.y*k;X.setTransform(k,0,0,k,this.ex,this.ey);return X},
+ markW(x0,y0,x1,y1){const k=this.k;this.tm.mark(x0*k+this.ex-1,y0*k+this.ey-1,x1*k+this.ex+1,y1*k+this.ey+1)},
+ end(c,a){const z=W.cam.z,M=this.M,f=1/(z*this.s),wx=W.cam.x-(E.W/2+M)/z,wy=W.cam.y-(E.H/2+M)/z,cv=this.cv;c.globalAlpha=a;c.imageSmoothingEnabled=true;
+  this.tm.runs((sx,sy,sw,sh)=>c.drawImage(cv,sx,sy,sw,sh,wx+sx*f,wy+sy*f,sw*f,sh*f));c.globalAlpha=1}}}
 const shL=mkLayer(40);
 RS.shadowMask=()=>shL;
 const PXs=new Float32Array(32),PYs=new Float32Array(32);
 // Sveip et konvekst polygon (PXs/PYs, n hjørner, positiv orientering) fra høyde z0 til z1 langs solretningen.
+let SWL=null;// lag som får bbox-merking fra sweep (null = direkte tegning)
 function sweep(X,n,z0,z1){const ox=SUN.dir.x,oy=SUN.dir.y,ax=ox*z0,ay=oy*z0,bx=ox*z1,by=oy*z1,dx=bx-ax,dy=by-ay;
+ if(SWL){let x0=PXs[0],x1=x0,y0=PYs[0],y1=y0;for(let i=1;i<n;i++){const x=PXs[i],y=PYs[i];if(x<x0)x0=x;else if(x>x1)x1=x;if(y<y0)y0=y;else if(y>y1)y1=y}
+  SWL.markW(x0+Math.min(ax,bx),y0+Math.min(ay,by),x1+Math.max(ax,bx),y1+Math.max(ay,by))}
  X.moveTo(PXs[0]+bx,PYs[0]+by);for(let i=1;i<n;i++)X.lineTo(PXs[i]+bx,PYs[i]+by);X.closePath();
  if(z0>.05){X.moveTo(PXs[0]+ax,PYs[0]+ay);for(let i=1;i<n;i++)X.lineTo(PXs[i]+ax,PYs[i]+ay);X.closePath()}
  for(let i=0;i<n;i++){const j=i+1===n?0:i+1,ex=PXs[j]-PXs[i],ey=PYs[j]-PYs[i];if(ex*dy-ey*dx>=0){X.moveTo(PXs[i]+ax,PYs[i]+ay);X.lineTo(PXs[j]+ax,PYs[j]+ay);X.lineTo(PXs[j]+bx,PYs[j]+by);X.lineTo(PXs[i]+bx,PYs[i]+by);X.closePath()}}}
+// strek (skygge av stolpe/tre/tank) med bbox-merking
+function segW(X,x0,y0,x1,y1,lw){if(SWL){const r=lw/2;SWL.markW(Math.min(x0,x1)-r,Math.min(y0,y1)-r,Math.max(x0,x1)+r,Math.max(y0,y1)+r)}}
 function rectPts(x0,y0,x1,y1){PXs[0]=x0;PYs[0]=y0;PXs[1]=x1;PYs[1]=y0;PXs[2]=x1;PYs[2]=y1;PXs[3]=x0;PYs[3]=y1;return 4}
 function boxPts(x,y,a,l,w){const c=Math.cos(a),s=Math.sin(a),hl=l/2,hw=w/2;
  PXs[0]=x-c*hl+s*hw;PYs[0]=y-s*hl-c*hw;PXs[1]=x+c*hl+s*hw;PYs[1]=y+s*hl-c*hw;PXs[2]=x+c*hl-s*hw;PYs[2]=y+s*hl+c*hw;PXs[3]=x-c*hl-s*hw;PYs[3]=y-s*hl+c*hw;return 4}
@@ -78,7 +87,7 @@ const visB=[];
    Biler som står i bygningsskygge mørknes etterpå (shadeCars) – billigere enn et eget lag over bilene. */
 function drawShadowLayer(c){const q=Q(),v=W.cam.view,L=SUN.len,mx=Math.abs(SUN.dir.x),my=Math.abs(SUN.dir.y),t0=performance.now();visB.length=0;let n=0;
  if(SUN.k<.02||RS.dbg.big){fcN=0;RS._shA=0;return}
- const direct=!!q.direct,a=SUN.k*(.5+.12*SUN.warm);RS._shA=direct?0:a;let X;if(direct){X=c;c.save();const sc=SHC();X.fillStyle=X.strokeStyle=sc.replace('rgb','rgba').replace(')',','+a.toFixed(3)+')')}else{X=shL.begin(q.sh);X.fillStyle='#000';X.strokeStyle='#000'}X.beginPath();
+ const direct=!!q.direct||!!RS.dbg.direct,a=SUN.k*(.5+.12*SUN.warm);RS._shA=direct?0:a;let X;if(direct){X=c;c.save();const sc=SHC();X.fillStyle=X.strokeStyle=sc.replace('rgb','rgba').replace(')',','+a.toFixed(3)+')')}else{X=shL.begin(q.sh);SWL=shL;X.fillStyle=X.strokeStyle=SHC()}X.beginPath();
  for(const b of W.buildings){const h=bShadowH(b),ex=mx*h+2,ey=my*h+2;if(b.x1+ex<v.x0||b.x0-ex>v.x1||b.y1+ey<v.y0||b.y0-ey>v.y1)continue;b._sh=h;visB.push(b);if(b.round)continue;n++;
   const G=b.G;
   if(G&&G.nb>0&&!b.ruined&&G.st){const nx=G.nx;for(let k=0;k<G.n;k++){if(G.st[k])continue;const i=k%nx,j=(k/nx)|0,x0=b.x0+i*G.cw,y0=b.y0+j*G.ch;rectPts(x0,y0,x0+G.cw,y0+G.ch);sweep(X,4,0,h*(G.hf?G.hf[k]:1))}}
@@ -97,15 +106,14 @@ function drawShadowLayer(c){const q=Q(),v=W.cam.view,L=SUN.len,mx=Math.abs(SUN.d
  X.fill();
  // runde bygninger (tanker), trær (krone + stamme), lykter, skilt og signalmaster som streker
  X.lineCap='round';
- for(const b of visB){if(!b.round)continue;X.lineWidth=b.w;X.beginPath();X.moveTo(b.x,b.y);X.lineTo(b.x+SUN.dir.x*b._sh,b.y+SUN.dir.y*b._sh);X.stroke()}
- if(!RS.dbg.small)for(const r of W.props){const t=r.type;if(r.state!=='ok'||(t!=='tre'&&t!=='lykt'&&t!=='signal'&&t!=='skilt'))continue;if(!W.inView(r.x,r.y,t==='tre'?26:18))continue;const dx=SUN.dir.x,dy=SUN.dir.y;n++;
+ for(const b of visB){if(!b.round)continue;X.lineWidth=b.w;X.beginPath();X.moveTo(b.x,b.y);X.lineTo(b.x+SUN.dir.x*b._sh,b.y+SUN.dir.y*b._sh);X.stroke();segW(X,b.x,b.y,b.x+SUN.dir.x*b._sh,b.y+SUN.dir.y*b._sh,b.w)}
+ if(!RS.dbg.small)for(const r of W.props){const t=r.type;if(r.state!=='ok'||(t!=='tre'&&t!=='lykt'&&t!=='signal'&&t!=='skilt'))continue;if(!W.inView(r.x,r.y,t==='tre'?26:18))continue;const dx=SUN.dir.x,dy=SUN.dir.y;n++;if(SWL){const H=t==='tre'?(r.small?5:7.5):t==='lykt'?8:t==='signal'?4.2:2.6,rr=t==='tre'?(r.small?1.6:2.7):1.6;segW(X,r.x,r.y,r.x+dx*H,r.y+dy*H,rr*2)}
   if(t==='tre'){const sm=r.small,H=sm?5:7.5,R0=sm?1.5:2.6,sh=r.shakeT?Math.sin(W.t*30)*r.shakeT*.3:0;X.lineWidth=sm?.25:.4;X.beginPath();X.moveTo(r.x,r.y);X.lineTo(r.x+dx*H*.45,r.y+dy*H*.45);X.stroke();
    X.lineWidth=R0*2;X.beginPath();X.moveTo(r.x+dx*H*.5+sh,r.y+dy*H*.5);X.lineTo(r.x+dx*H*.85+sh,r.y+dy*H*.85);X.stroke()}
   else{const H=t==='lykt'?6.5:t==='signal'?4.2:2.6;X.lineWidth=t==='lykt'?.2:.16;X.beginPath();X.moveTo(r.x,r.y);X.lineTo(r.x+dx*H,r.y+dy*H);
    if(t==='lykt'&&r.arm!=null){X.lineTo(r.x+dx*H+Math.cos(r.arm)*1.5,r.y+dy*H+Math.sin(r.arm)*1.5)}X.stroke();if(t==='skilt'){X.lineWidth=.7;X.beginPath();X.moveTo(r.x+dx*H*.85,r.y+dy*H*.85);X.lineTo(r.x+dx*H,r.y+dy*H);X.stroke()}}}
  // farge: kald blå skygge om dagen, fiolett i skumring
- if(direct){c.restore();RS._shDirA=a}else{RS._shDirA=0;const sx=shL.x;sx.setTransform(1,0,0,1,0,0);sx.globalCompositeOperation='source-in';sx.fillStyle=SHC();sx.fillRect(0,0,shL.cv.width,shL.cv.height);sx.globalCompositeOperation='source-over';
- c.save();shL.end(c,a);c.restore()}fcN=0;
+ SWL=null;if(direct){c.restore();RS._shDirA=a}else{RS._shDirA=0;c.save();shL.end(c,a);c.restore()}fcN=0;
  RS.stats.casters=n;RS.stats.shadow=RS.stats.shadow*.9+(performance.now()-t0)*.1}
 const SHC=()=>SUN.warm>.3?'rgb(34,18,58)':'rgb(12,22,48)';
 // biler (og andre store kastere) som står i skyggen av en bygning: mørkne bilen (0–3 prøvepunkter)
@@ -196,10 +204,11 @@ let B1=null,B2=null,B3=null,SB=null,VG=null,vgKey='';
 function ensure(cv,w,h){if(!cv)return mk(w,h);if(cv.width!==(w|0)||cv.height!==(h|0)){cv.width=Math.max(1,w|0);cv.height=Math.max(1,h|0)}return cv}
 function speedK(){const P=W.player,sp=Math.hypot(P.vx||0,P.vy||0),v=P.veh,nit=v&&(v.nitroOn||v.boost>0)?1:0;let k=sstep(32,62,sp)*.75+nit*.55;if(RS._bbT>0)k+=RS._bb;return cl(k,0,1.4)}
 // emissiv bloom fra lyskildene (billig: ingen tilbakelesing av hovedlerretet)
+const BT=E.tiles(8);// skitne fliser i B1 (bloom blittes bare der det finnes lys)
 function emissive(x,bw,bh,night){const L=W.lights,sprF=W.fx&&W.fx._lightSpr;if(!sprF||!L.length)return;const k=W.cam.z*bw/E.W,ox=bw/2,oy=bh/2,cx=W.cam.x,cy=W.cam.y;x.globalCompositeOperation='lighter';
  for(let i=0;i<L.length;i++){const l=L[i];if(!ok(l.x)||!ok(l.y))continue;const la=Math.min(1.3,l.a==null?1:l.a),w=l.bloom||l.day||l.flare?1:night>.25?night*.8:0;if(w<=0)continue;
   let r=(l.cone?2.6:Math.min(14,Math.max(1.4,l.r*.45)))*k;if(r<.6)r=.6;const sx=(l.x-cx)*k+ox,sy=(l.y-cy)*k+oy;if(sx<-r||sx>bw+r||sy<-r||sy>bh+r)continue;
-  x.globalAlpha=Math.min(1,la*w*(l.r<4.5?.9:.4));x.drawImage(sprF(l.c),sx-r,sy-r,r*2,r*2)}x.globalAlpha=1}
+  x.globalAlpha=Math.min(1,la*w*(l.r<4.5?.9:.4));x.drawImage(sprF(l.c),sx-r,sy-r,r*2,r*2);BT.mark(sx-r-10,sy-r-10,sx+r+10,sy+r+10)}x.globalAlpha=1}
 // fx.js kaller denne mens lyskartet (multiply) bygges: vignett og varm solside bakes inn gratis
 let VM=null;
 RS.bakeLM=function(x,w,h){if(RS.dbg.off)return;x.setTransform(1,0,0,1,0,0);
@@ -208,6 +217,10 @@ RS.bakeLM=function(x,w,h){if(RS.dbg.off)return;x.setTransform(1,0,0,1,0,0);
  const ws=SUN.warm*SUN.k;if(ws>.05){const ax=-Math.cos(SUN.a),ay=-Math.sin(SUN.a),gx=w/2+ax*w*.7,gy=h/2+ay*h*.7,g=x.createRadialGradient(gx,gy,0,gx,gy,Math.hypot(w,h)*.8);
   g.addColorStop(0,'rgba(255,170,90,'+(.45*ws).toFixed(3)+')');g.addColorStop(.5,'rgba(255,120,70,'+(.12*ws).toFixed(3)+')');g.addColorStop(1,'rgba(0,0,0,0)');x.globalCompositeOperation='lighter';x.globalAlpha=1;x.fillStyle=g;x.fillRect(0,0,w,h)}
  x.globalCompositeOperation='source-over';x.globalAlpha=1};
+// vignetter i full lerretsoppløsning, tegnet 1:1 og bare utenfor den gjennomsiktige midten (VG: indre radius 70/256)
+const FV=[null,null],FVk=['',''];let FVR=null,FVRk='';
+function fullVig(c,src,slot,cw,ch){const key=cw+'x'+ch;if(FVk[slot]!==key||!FV[slot]){const v=FV[slot]||mk(cw,ch);v.width=cw;v.height=ch;const x=v.getContext('2d');x.imageSmoothingEnabled=true;x.drawImage(src,0,0,cw,ch);FV[slot]=v;FVk[slot]=key}
+ if(FVRk!==key){FVR=E.ellRects(cw,ch,cw*70/256,ch*70/256);FVRk=key}const v=FV[slot];for(const r of FVR)c.drawImage(v,r.x,r.y,r.w,r.h,r.x,r.y,r.w,r.h)}
 function post2D(c,dt){const q=Q(),P=RS.post,cw=E.cv.width,ch=E.cv.height,night=SUN.night;
  c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.imageSmoothingEnabled=true;
  // --- fartsuskarphet (radial zoom, skarp midt) ---
@@ -217,15 +230,15 @@ function post2D(c,dt){const q=Q(),P=RS.post,cw=E.cv.width,ch=E.cv.height,night=S
   const fx=cw/2,fy=ch/2;for(let i=1;i<=q.blur;i++){const s=1+.018*i*sk;c.globalAlpha=Math.min(.5,.34*sk)/Math.sqrt(i);c.drawImage(SB,fx-cw*s/2,fy-ch*s/2,cw*s,ch*s)}c.globalAlpha=1}
  // --- bloom: nedskalering, x^4 (myk terskel), tre skalaer, additivt ---
  if(q.bloom&&P.bloom>0&&!RS.dbg.nobloom){const t0=performance.now(),bw=Math.max(8,(E.W*.25)|0),bh=Math.max(8,(E.H*.25)|0);B1=ensure(B1,bw,bh);B2=ensure(B2,bw>>1,bh>>1);B3=ensure(B3,bw>>2,bh>>2);
-  const x1=B1.getContext('2d');x1.setTransform(1,0,0,1,0,0);x1.globalAlpha=1;x1.imageSmoothingEnabled=true;
-  if(q.bloom>=2){x1.globalCompositeOperation='copy';x1.drawImage(E.cv,0,0,bw,bh);x1.globalCompositeOperation='multiply';x1.drawImage(B1,0,0);x1.drawImage(B1,0,0);if(night<.5)x1.drawImage(B1,0,0)} // terskel: x^4 natt, x^8 dag
+  const x1=B1.getContext('2d');x1.setTransform(1,0,0,1,0,0);x1.globalAlpha=1;x1.imageSmoothingEnabled=true;BT.reset(bw,bh);
+  if(q.bloom>=2){BT.markAll();x1.globalCompositeOperation='copy';x1.drawImage(E.cv,0,0,bw,bh);x1.globalCompositeOperation='multiply';x1.drawImage(B1,0,0);x1.drawImage(B1,0,0);if(night<.5)x1.drawImage(B1,0,0)} // terskel: x^4 natt, x^8 dag
   else{x1.globalCompositeOperation='copy';x1.fillStyle='#000';x1.fillRect(0,0,bw,bh)}
   if(!RS.dbg.noem)emissive(x1,bw,bh,night);
   const x2=B2.getContext('2d');x2.globalCompositeOperation='copy';x2.drawImage(B1,0,0,B2.width,B2.height);const x3=B3.getContext('2d');x3.globalCompositeOperation='copy';x3.drawImage(B2,0,0,B3.width,B3.height);
   x2.globalCompositeOperation='lighter';x2.globalAlpha=.8;x2.drawImage(B3,0,0,B2.width,B2.height);
   // samle skalaene i B1 (én fullskjerms-blit): B1 = .45·B1 + .75·(B2+B3)
   x1.globalCompositeOperation='copy';x1.globalAlpha=.45;x1.drawImage(B1,0,0);x1.globalCompositeOperation='lighter';x1.globalAlpha=.75;x1.drawImage(B2,0,0,bw,bh);x1.globalAlpha=1;
-  const s=P.bloom*(q.bloom>=2?(.35+night*.12+SUN.warm*.1):(.55+night*.35));c.globalCompositeOperation='lighter';c.globalAlpha=Math.min(1,s);if(!RS.dbg.noblit)c.drawImage(B1,0,0,cw,ch);c.globalAlpha=1;
+  const s=P.bloom*(q.bloom>=2?(.35+night*.12+SUN.warm*.1):(.55+night*.35));c.globalCompositeOperation='lighter';c.globalAlpha=Math.min(1,s);if(!RS.dbg.noblit){const fx=cw/bw,fy=ch/bh;BT.runs((sx,sy,sw,sh)=>c.drawImage(B1,sx,sy,sw,sh,sx*fx,sy*fy,sw*fx,sh*fy))}c.globalAlpha=1;RS.stats.bloomTiles=BT.full?-1:BT.n;
   RS.stats.bloom=(RS.stats.bloom||0)*.9+(performance.now()-t0)*.1}
  // --- fargegradering ---
  if(q.grade&&P.grade>0&&!glActive&&!RS.dbg.nograde){const g=P.grade;let col=null,a=0;
@@ -236,8 +249,8 @@ function post2D(c,dt){const q=Q(),P=RS.post,cw=E.cv.width,ch=E.cv.height,night=S
    g2.addColorStop(0,'rgba(255,170,90,'+(.35*w).toFixed(3)+')');g2.addColorStop(.45,'rgba(255,120,70,'+(.12*w).toFixed(3)+')');g2.addColorStop(1,'rgba(255,100,60,0)');c.globalCompositeOperation='screen';c.globalAlpha=1;c.fillStyle=g2;c.fillRect(0,0,cw,ch)}}
  // --- vignett (ekstra: natt og nitro får fargede kanter) ---
  if(P.vignette>0){const v=W.player.veh,nit=v&&v.nitroOn?1:0,k=(night*.45+SUN.warm*.15)*P.vignette,key=(cw|0)+'x'+(ch|0);if(!VG||vgKey!==key){vgKey=key;VG=mk(256,256);const x=VG.getContext('2d'),g=x.createRadialGradient(128,128,70,128,128,182);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(.7,'rgba(0,0,0,.35)');g.addColorStop(1,'rgba(0,0,0,1)');x.fillStyle=g;x.fillRect(0,0,256,256)}
-  if(k>.03&&(q.grade>=2||SUN.amb[0]>250&&SUN.amb[2]>250)){c.globalCompositeOperation='source-over';c.globalAlpha=Math.min(1,k);c.drawImage(VG,0,0,cw,ch)}
-  const nk=(RS._nitV=E.damp(RS._nitV||0,nit,6,dt||.016));if(nk>.02){c.globalCompositeOperation='lighter';c.globalAlpha=nk*.5;c.drawImage(tinted(VG,'#2a6dff'),0,0,cw,ch)}}
+  if(k>.03&&(q.grade>=2||SUN.amb[0]>250&&SUN.amb[2]>250)){c.globalCompositeOperation='source-over';c.globalAlpha=Math.min(1,k);fullVig(c,VG,0,cw,ch)}
+  const nk=(RS._nitV=E.damp(RS._nitV||0,nit,6,dt||.016));if(nk>.02){c.globalCompositeOperation='lighter';c.globalAlpha=nk*.5;fullVig(c,tinted(VG,'#2a6dff'),1,cw,ch)}}
  c.restore()}
 
 /* =====================================================================
@@ -312,7 +325,7 @@ function wrapBuildings(){const cur=W.drawBuildings;if(!cur||cur._grafikk)return;
 let lastRT=0;
 W.mods.push({name:'render-pre',order:11,
  init(){wrapBuildings();casters.clear();fcN=0;CF.length=0;RS._sl=0;RS._bb=0;RS._bbT=0},
- update(dt){updSun();wrapBuildings();W.carShadowsDrawn=RS.carShadows&&!RS.dbg.off;if(RS._bbT>0)RS._bbT-=dt},
+ update(dt){updSun();wrapBuildings();if(E.setDprMax){const d=RS.dprMax||Q().dpr||2;if(d!==E.dprMax)E.setDprMax(d)}W.carShadowsDrawn=RS.carShadows&&!RS.dbg.off;if(RS._bbT>0)RS._bbT-=dt},
  drawLow(c){if(RS.dbg.off)return;try{drawRamps(c);drawSmallShadows(c)}catch(e){console.error(e)}}});
 W.mods.push({name:'render',order:95,
  drawLight(c){const rdt=Math.min(.05,Math.max(0,E.rt-lastRT));lastRT=E.rt;autoQuality();if(RS.dbg.off)return;const t0=performance.now();

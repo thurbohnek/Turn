@@ -579,7 +579,7 @@ const api={
   get intensity(){return MU?MU.I:0},get theme(){return MU&&MU.playing?MU.theme:null},
   setEnabled(on){api.setVolume('musikk',on?(VOLDEF.musikk):0)},get enabled(){return VOL.musikk>0},
   auto(on){musicManual=!on}},
- _frame:frame,_live:live,_state(){return{ready,engine:PE&&PE.st,ai:AV.map(a=>a.veh?{type:a.type,d:+(a.veh._audD||0).toFixed(1)}:null),crowd:CR&&CR.level,music:MU&&{theme:MU.theme,playing:MU.playing,I:MU.I,target:MU.target},env:envK,shots:S?S.shots.length:0,vol:Object.assign({},VOL)}},
+ _frame:frame,_live:live,_S:()=>S,_state(){return{ready,engine:PE&&PE.st,ai:AV.map(a=>a.veh?{type:a.type,d:+(a.veh._audD||0).toFixed(1)}:null),crowd:CR&&CR.level,music:MU&&{theme:MU.theme,playing:MU.playing,I:MU.I,target:MU.target},env:envK,shots:S?S.shots.length:0,vol:Object.assign({},VOL)}},
  _bench(on){if(live())S.bench=!!on},
  // testhjelper: renderer et scenario i en OfflineAudioContext og returnerer {buf, ms}
  _offline(o){o=o||{};const sec=o.sec||4,sr=o.sr||44100,ac=new OfflineAudioContext(2,Math.floor(sec*sr),sr);const T=mkS(ac,ac.destination,true);const step=o.step||1/60;

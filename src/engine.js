@@ -4,9 +4,19 @@ const E={W:0,H:0,dpr:1,rt:0,ts:1,baseTs:1,tsK:10,slowT:0,slowS:1,hit:0,trauma:0,
 E.cv=document.getElementById('c');E.ctx=E.cv.getContext('2d');
 let G=null;
 const FONT="'Outfit',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif";
-E.resize=function(){E.dpr=Math.min(2,window.devicePixelRatio||1);E.W=innerWidth;E.H=innerHeight;E.cv.width=Math.round(E.W*E.dpr);E.cv.height=Math.round(E.H*E.dpr);E.cv.style.width=E.W+'px';E.cv.style.height=E.H+'px';
- const v=document.createElement('canvas');v.width=Math.max(1,E.W>>1);v.height=Math.max(1,E.H>>1);const x=v.getContext('2d'),r=Math.hypot(v.width,v.height)/2,g=x.createRadialGradient(v.width/2,v.height/2,r*.45,v.width/2,v.height/2,r);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.55)');x.fillStyle=g;x.fillRect(0,0,v.width,v.height);E.vig=v;
+/* dpr-tak: E.dprMax (settes av kvalitetsvalget, standard 2). Vignetten lages i full lerretsoppløsning og tegnes 1:1,
+   bare i båndene der den ikke er helt gjennomsiktig (skalert fullskjerm-drawImage er dyrt ved programvare-rasterisering). */
+E.dprMax=2;
+E.resize=function(){E.dpr=Math.min(E.dprMax||2,window.devicePixelRatio||1);E.W=innerWidth;E.H=innerHeight;E.cv.width=Math.round(E.W*E.dpr);E.cv.height=Math.round(E.H*E.dpr);E.cv.style.width=E.W+'px';E.cv.style.height=E.H+'px';
+ const w=E.cv.width,h=E.cv.height,v=document.createElement('canvas');v.width=Math.max(1,w);v.height=Math.max(1,h);const x=v.getContext('2d'),r=Math.hypot(w,h)/2,r0=r*.45,g=x.createRadialGradient(w/2,h/2,r0,w/2,h/2,r);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.55)');x.fillStyle=g;x.fillRect(0,0,w,h);E.vig=v;
+ E.vigR=E.ellRects(w,h,r*.45,r*.45);
  if(G&&G.resize)G.resize()};
+/* rektangler som dekker alt utenfor en sentrert ellipse (halvakser ax,by) – for vignetter: bare kantene tegnes */
+E.ellRects=function(w,h,ax,by,B){B=B||16;const R=[],cx=w/2,cy=h/2;ax-=2;by-=2;for(let y0=0;y0<h;y0+=B){const y1=Math.min(h,y0+B),dy=Math.max(Math.abs(y0-cy),Math.abs(y1-cy)),hw=ax>0&&by>0&&dy<by?Math.floor(ax*Math.sqrt(1-(dy/by)*(dy/by)))-2:0;
+  if(hw<=0){const l=R[R.length-1];if(l&&l.full&&l.y+l.h===y0)l.h+=y1-y0;else R.push({x:0,y:y0,w,h:y1-y0,full:1})}
+  else{const a=Math.max(0,Math.floor(cx-hw));if(a>0){R.push({x:0,y:y0,w:a,h:y1-y0});R.push({x:w-a,y:y0,w:a,h:y1-y0})}}}return R};
+E.drawVig=function(c){const v=E.vig;if(!v)return;c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.globalCompositeOperation='source-over';for(const r of E.vigR)c.drawImage(v,r.x,r.y,r.w,r.h,r.x,r.y,r.w,r.h);c.restore()};
+E.setDprMax=function(d){d=Math.max(.75,Math.min(3,+d||2));if(d===E.dprMax)return;E.dprMax=d;E.resize()};
 addEventListener('resize',E.resize);E.resize();
 
 /* --- matte --- */
@@ -22,6 +32,20 @@ E.glow=function(c){if(glowC[c])return glowC[c];const s=64,g=document.createEleme
 E.drawGlow=function(c,x,y,r,col,a){c.globalAlpha=a==null?1:a;c.drawImage(E.glow(col),x-r,y-r,r*2,r*2);c.globalAlpha=1};
 E.txt=function(s,x,y,size,col,align,weight,alpha,ls){const c=E.ctx;c.font=(weight||600)+' '+size+'px '+FONT;c.fillStyle=col||'#fff';c.textAlign=align||'center';c.textBaseline='middle';if(alpha!=null)c.globalAlpha=alpha;if('letterSpacing' in c)c.letterSpacing=(ls||0)+'px';c.fillText(s,x,y);if('letterSpacing' in c)c.letterSpacing='0px';c.globalAlpha=1};
 E.rr=function(c,x,y,w,h,r){c.beginPath();if(c.roundRect)c.roundRect(x,y,w,h,r);else c.rect(x,y,w,h)};
+
+/* --- skitne fliser: lavoppløste lag blittes bare der det er tegnet noe (pikselidentisk med hel blit) ---
+   m=E.tiles(T); m.reset(w,h) hvert bilde (husker forrige bildes fliser i m.prev); m.mark(x0,y0,x1,y1) i lagpiksler;
+   m.clearPrev(ctx) visker bare fliser som var skitne sist; m.runs(fn) kaller fn(sx,sy,sw,sh) for sammenhengende skitne fliser per rad. */
+E.tiles=function(T){return{T,nx:0,ny:0,w:0,h:0,m:new Uint8Array(0),prev:new Uint8Array(0),n:0,pn:0,full:false,pfull:true,
+ reset(w,h){const nx=Math.ceil(w/T),ny=Math.ceil(h/T);if(nx!==this.nx||ny!==this.ny||w!==this.w||h!==this.h){this.nx=nx;this.ny=ny;this.w=w;this.h=h;this.m=new Uint8Array(nx*ny);this.prev=new Uint8Array(nx*ny);this.pfull=true;this.full=false;this.n=0;return}
+  const t=this.prev;this.prev=this.m;this.m=t;t.fill(0);this.pn=this.n;this.n=0;this.pfull=this.full;this.full=false},
+ mark(x0,y0,x1,y1){if(this.full)return;if(!(x1>=0&&y1>=0&&x0<this.w&&y0<this.h))return;const T=this.T,i0=Math.max(0,(x0/T)|0),j0=Math.max(0,(y0/T)|0),i1=Math.min(this.nx-1,(x1/T)|0),j1=Math.min(this.ny-1,(y1/T)|0),m=this.m,nx=this.nx;
+  for(let j=j0;j<=j1;j++){const o=j*nx;for(let i=i0;i<=i1;i++)if(!m[o+i]){m[o+i]=1;this.n++}}if(this.n>=this.nx*this.ny)this.full=true},
+ markAll(){this.full=true;this.n=this.nx*this.ny},
+ _runs(m,full,fn){const T=this.T,nx=this.nx,ny=this.ny,w=this.w,h=this.h;if(full){fn(0,0,w,h);return}
+  for(let j=0;j<ny;j++){const o=j*nx;let i=0;while(i<nx){if(!m[o+i]){i++;continue}const a=i;while(i<nx&&m[o+i])i++;const x=a*T,y=j*T;fn(x,y,Math.min(w,i*T)-x,Math.min(h,y+T)-y)}}},
+ runs(fn){if(!this.n&&!this.full)return;this._runs(this.m,this.full,fn)},
+ clearPrev(X){if(this.pfull){X.clearRect(0,0,this.w,this.h);return}if(!this.pn)return;this._runs(this.prev,false,(x,y,w,h)=>X.clearRect(x,y,w,h))}}};
 
 /* --- partikler --- */
 E.emit=function(o){const n=o.n||8;for(let i=0;i<n;i++){const a=(o.a==null?Math.random()*6.283:o.a)+(Math.random()-.5)*(o.spread==null?6.283:o.spread),s=(o.s==null?200:o.s)*(.35+Math.random()*.9),life=(o.life||.6)*(.6+Math.random()*.6);
@@ -93,7 +117,7 @@ function frame(now){let rdt=Math.min(1/30,Math.max(0,(now-last)/1000));last=now;
  updParts(dt,rdt);updFloats(rdt);E.flA=Math.max(0,E.flA-rdt*3);
  const c=E.ctx;c.setTransform(E.dpr,0,0,E.dpr,0,0);c.globalAlpha=1;c.globalCompositeOperation='source-over';
  c.save();c.translate(E.W/2+E.sx,E.H/2+E.sy);c.rotate(E.sr);c.translate(-E.W/2,-E.H/2);try{G.draw(c)}catch(err){console.error(err)}c.restore();
- c.globalAlpha=1;c.globalCompositeOperation='source-over';if(E.vig)c.drawImage(E.vig,0,0,E.W,E.H);
+ c.globalAlpha=1;c.globalCompositeOperation='source-over';if(E.vig&&!E.noVig)E.drawVig(c);
  if(E.flA>0){c.globalAlpha=Math.min(1,E.flA);c.fillStyle=E.flC;c.fillRect(0,0,E.W,E.H);c.globalAlpha=1}
  if(E.mode!=='title'&&G.hud)G.hud(c);overlay(c);drawMute(c);
  requestAnimationFrame(frame)}

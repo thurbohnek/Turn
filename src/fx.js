@@ -113,26 +113,30 @@ function updParts(dt){if(dt<=0)return;let cdc=0;const wx=FXS.wind.x,wy=FXS.wind.
 const sparkBuckets=[new Int32Array(MAXP),new Int32Array(MAXP),new Int32Array(MAXP)];
 // lavoppløst lag for myke partikler (røyk, støv, dis, eksos): fyller 1/16 av pikslene ved dpr 2
 const SLM=24;
-function mkLayer(scale){const L={cv:null,x:null,s:scale,
+// Lagene holder rede på skitne fliser (E.tiles) og blitter bare dem: en skalert fullskjerm-blit koster 10–14 ms ved programvare-raster.
+function mkLayer(scale){const L={cv:null,x:null,s:scale,tm:E.tiles(16),k:1,ex:0,ey:0,
  begin(){const S=this.s,w=Math.ceil((E.W+2*SLM)*S),h=Math.ceil((E.H+2*SLM)*S);if(!this.cv){this.cv=mk(w,h);this.x=this.cv.getContext('2d')}if(this.cv.width!==w||this.cv.height!==h){this.cv.width=w;this.cv.height=h}
-  const X=this.x;X.setTransform(1,0,0,1,0,0);X.globalAlpha=1;X.globalCompositeOperation='source-over';X.clearRect(0,0,w,h);const k=W.cam.z*S;X.setTransform(k,0,0,k,(E.W/2+SLM)*S-W.cam.x*k,(E.H/2+SLM)*S-W.cam.y*k);return X},
- end(c,op){const z=W.cam.z;c.globalAlpha=1;c.globalCompositeOperation=op||'source-over';c.drawImage(this.cv,W.cam.x-(E.W/2+SLM)/z,W.cam.y-(E.H/2+SLM)/z,(E.W+2*SLM)/z,(E.H+2*SLM)/z)}};return L}
+  const X=this.x;X.setTransform(1,0,0,1,0,0);X.globalAlpha=1;X.globalCompositeOperation='source-over';this.tm.reset(w,h);this.tm.clearPrev(X);const k=W.cam.z*S;this.k=k;this.ex=(E.W/2+SLM)*S-W.cam.x*k;this.ey=(E.H/2+SLM)*S-W.cam.y*k;X.setTransform(k,0,0,k,this.ex,this.ey);return X},
+ mark(x,y,r){const k=this.k,X=x*k+this.ex,Y=y*k+this.ey,R=r*k+1;this.tm.mark(X-R,Y-R,X+R,Y+R)},
+ bbox(){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;this.tm.runs((x,y,w,h)=>{if(x<x0)x0=x;if(y<y0)y0=y;if(x+w>x1)x1=x+w;if(y+h>y1)y1=y+h});return x1>x0?[x0,y0,x1-x0,y1-y0]:null},
+ end(c,op){const z=W.cam.z,S=this.s,f=1/(z*S),wx=W.cam.x-(E.W/2+SLM)/z,wy=W.cam.y-(E.H/2+SLM)/z,cv=this.cv;c.globalAlpha=1;c.globalCompositeOperation=op||'source-over';
+  this.tm.runs((sx,sy,sw,sh)=>c.drawImage(cv,sx,sy,sw,sh,wx+sx*f,wy+sy*f,sw*f,sh*f))}};return L}
 const softL=mkLayer(.5),flameL=mkLayer(.75);
 const softBegin=()=>softL.begin(),softEnd=c=>softL.end(c);
 function drawPartsMid(c0){if(!NP)return;const v=W.cam.view,K=W.PERS,cx=W.cam.x,cy=W.cam.y,m=3;let c=null,cnt=0;
  for(let i=0;i<NP;i++){const t=pt[i];if(t!==T_DUST&&t!==T_EXH)continue;if(!c)c=softBegin();cnt++;const z=pz[i],x=px[i]+(px[i]-cx)*z*K,y=py[i]+(py[i]-cy)*z*K,s=ps[i];if(x+s<v.x0-m||x-s>v.x1+m||y+s<v.y0-m||y-s>v.y1+m)continue;
   const age=1-pl[i]/pm[i],a=pa[i]*(age<.12?age/.12:1)*(1-age);if(a<.01)continue;c.globalAlpha=a;
-  const spr=t===T_DUST?dustSpr[i&1]:smokeSpr[pc[i]][i&1];c.drawImage(spr,x-s,y-s,s*2,s*2)}
+  const spr=t===T_DUST?dustSpr[i&1]:smokeSpr[pc[i]][i&1];c.drawImage(spr,x-s,y-s,s*2,s*2);softL.mark(x,y,s)}
  if(c){c0.save();softEnd(c0);c0.restore()}}
 function drawTireSmoke(c){if(!NP)return;const v=W.cam.view,K=W.PERS,cx=W.cam.x,cy=W.cam.y,m=4;let sc=null;
  for(let i=0;i<NP;i++){if(pt[i]!==T_TSM)continue;const z=pz[i],x=px[i]+(px[i]-cx)*z*K,y=py[i]+(py[i]-cy)*z*K,s=ps[i];if(x+s<v.x0-m||x-s>v.x1+m||y+s<v.y0-m||y-s>v.y1+m)continue;
-  const age=1-pl[i]/pm[i];let a=pa[i]*(age<.08?age/.08:1)*Math.pow(1-age,1.1);if(a<.008)continue;if(!sc)sc=softBegin();sc.globalAlpha=a;sc.drawImage(smokeSpr[pc[i]][i&1],x-s,y-s,s*2,s*2)}
- if(sc){const sm=W.render&&W.render.shadowMask&&W.render._shA>0?W.render.shadowMask():null;if(sm&&sm.cv){sc.globalCompositeOperation='source-atop';sm.end(sc,W.render._shA*.9);sc.globalCompositeOperation='source-over'}c.save();softEnd(c);c.restore()}}
+  const age=1-pl[i]/pm[i];let a=pa[i]*(age<.08?age/.08:1)*Math.pow(1-age,1.1);if(a<.008)continue;if(!sc)sc=softBegin();sc.globalAlpha=a;sc.drawImage(smokeSpr[pc[i]][i&1],x-s,y-s,s*2,s*2);softL.mark(x,y,s)}
+ if(sc){const sm=W.render&&W.render.shadowMask&&W.render._shA>0?W.render.shadowMask():null;if(sm&&sm.cv){const bb=softL.bbox();if(bb){sc.save();sc.setTransform(1,0,0,1,0,0);sc.beginPath();sc.rect(bb[0],bb[1],bb[2],bb[3]);sc.clip();sc.setTransform(softL.k,0,0,softL.k,softL.ex,softL.ey);sc.globalCompositeOperation='source-atop';sm.end(sc,W.render._shA*.9);sc.restore()}}c.save();softEnd(c);c.restore()}}
 function drawPartsHigh(c){if(!NP)return;const v=W.cam.view,K=W.PERS,cx=W.cam.x,cy=W.cam.y,m=4,dark=FXS.dark;c.save();c.globalCompositeOperation='source-over';
  // 1) røyk og dis (lavoppløst lag)
  {let sc=null;for(let i=0;i<NP;i++){const t=pt[i];if(t!==T_SMOKE&&t!==T_MIST&&t!==T_CDUST)continue;const z=pz[i],x=px[i]+(px[i]-cx)*z*K,y=py[i]+(py[i]-cy)*z*K,s=ps[i];if(x+s<v.x0-m||x-s>v.x1+m||y+s<v.y0-m||y-s>v.y1+m)continue;
   const age=1-pl[i]/pm[i];let a=pa[i]*(age<.15?age/.15:1)*Math.pow(1-age,1.25);if(a<.008)continue;
-  if(!sc)sc=softBegin();sc.globalAlpha=a;sc.drawImage(t===T_MIST?mistSpr:t===T_CDUST?cdustSpr[pc[i]%3][i&1]:smokeSpr[pc[i]][i&1],x-s,y-s,s*2,s*2)}
+  if(!sc)sc=softBegin();sc.globalAlpha=a;sc.drawImage(t===T_MIST?mistSpr:t===T_CDUST?cdustSpr[pc[i]%3][i&1]:smokeSpr[pc[i]][i&1],x-s,y-s,s*2,s*2);softL.mark(x,y,s)}
  if(sc)softEnd(c)}
  // 2) faste biter: rusk, glass, vann
  for(let i=0;i<NP;i++){const t=pt[i];if(t!==T_DEBRIS&&t!==T_GLASS&&t!==T_WATER)continue;const z=pz[i],x=px[i]+(px[i]-cx)*z*K,y=py[i]+(py[i]-cy)*z*K,s=ps[i]*(1+z*.04);if(x<v.x0-m||x>v.x1+m||y<v.y0-m||y>v.y1+m)continue;
@@ -153,9 +157,9 @@ function drawPartsHigh(c){if(!NP)return;const v=W.cam.view,K=W.PERS,cx=W.cam.x,c
  if(fc){const c=fc;const B0=c.getTransform(),wa=Math.atan2(FXS.wind.y,FXS.wind.x),ws=Math.hypot(FXS.wind.x,FXS.wind.y),sx=1+Math.min(.6,ws*.25),sy=.82,co=Math.cos(wa),si=Math.sin(wa),
   M0=co*sx,M1=si*sx,M2=-si*sy,M3=co*sy,ta=B0.a*M0+B0.c*M1,tb=B0.b*M0+B0.d*M1,tc=B0.a*M2+B0.c*M3,td=B0.b*M2+B0.d*M3;
  for(let i=0;i<NP;i++){const t=pt[i];if(t>T_CORE&&t!==T_NIT)continue;const z=pz[i],x=px[i]+(px[i]-cx)*z*K,y=py[i]+(py[i]-cy)*z*K,s=ps[i];if(x+s<v.x0-m||x-s>v.x1+m||y+s<v.y0-m||y-s>v.y1+m)continue;
-  if(t===T_NIT){const age=1-pl[i]/pm[i],ri=Math.min(7,(age*8)|0),a=pa[i]*(age>.5?(1-age)*2:1);if(a<.01)continue;c.globalAlpha=a;const r=s*(1+age*.8);c.setTransform(B0);c.drawImage(nitSpr[ri],x-r,y-r,r*2,r*2);continue}
+  if(t===T_NIT){const age=1-pl[i]/pm[i],ri=Math.min(7,(age*8)|0),a=pa[i]*(age>.5?(1-age)*2:1);if(a<.01)continue;c.globalAlpha=a;const r=s*(1+age*.8);c.setTransform(B0);c.drawImage(nitSpr[ri],x-r,y-r,r*2,r*2);flameL.mark(x,y,r);continue}
   const age=1-pl[i]/pm[i],ri=t===T_CORE?Math.min(9,(age*4)|0):Math.min(9,(1.5+age*8.5)|0),a=pa[i]*(age<.1?age/.1:1)*(age>.6?(1-age)/.4:1)*flA;if(a<.01)continue;c.globalAlpha=a;const r=s*(t===T_CORE?1:1-age*.4);
-  c.setTransform(ta,tb,tc,td,B0.a*x+B0.c*y+B0.e,B0.b*x+B0.d*y+B0.f);c.drawImage(flameSpr[ri],-r,-r,r*2,r*2)}
+  c.setTransform(ta,tb,tc,td,B0.a*x+B0.c*y+B0.e,B0.b*x+B0.d*y+B0.f);c.drawImage(flameSpr[ri],-r,-r,r*2,r*2);flameL.mark(x,y,r*1.75)}
  c.setTransform(B0);}
  if(fc)flameL.end(c,'lighter'); // gnister som linjer med spor (tre temperaturer)
  const nb=[0,0,0];for(let i=0;i<NP;i++){if(pt[i]!==T_SPARK)continue;const x=px[i];if(x<v.x0-m||x>v.x1+m||py[i]<v.y0-m||py[i]>v.y1+m)continue;const age=1-pl[i]/pm[i],b=age<.3?0:age<.65?1:2;sparkBuckets[b][nb[b]++]=i}
@@ -174,11 +178,14 @@ function drawPartsHigh(c){if(!NP)return;const v=W.cam.view,K=W.PERS,cx=W.cam.x,c
    ===================================================================== */
 const DCS=32,DPPM=8,DPX=DCS*DPPM,chunks=new Map();let MAXCH=56;let fadeIdx=0,fadeT=0;
 function getChunk(ix,iy){MAXCH=W.track?84:56;if(ix<-2||iy<-2||ix>W.SIZE/DCS+2||iy>W.SIZE/DCS+2)return null;const k=(ix+10)*1000+(iy+10);let ch=chunks.get(k);
- if(!ch){if(chunks.size>=MAXCH)evictChunk();const cv=mk(DPX),x=cv.getContext('2d');x.setTransform(DPPM,0,0,DPPM,-ix*DCS*DPPM,-iy*DCS*DPPM);x.lineCap='round';x.lineJoin='round';ch={cv,x,ix,iy,used:FXS.frame,k};chunks.set(k,ch)}
+ if(!ch){if(chunks.size>=MAXCH)evictChunk();const cv=mk(DPX),x=cv.getContext('2d');x.setTransform(DPPM,0,0,DPPM,-ix*DCS*DPPM,-iy*DCS*DPPM);x.lineCap='round';x.lineJoin='round';ch={cv,x,ix,iy,used:FXS.frame,k,occ:new Uint8Array(64)};chunks.set(k,ch)}
  ch.used=FXS.frame;return ch}
 function evictChunk(){let best=null;for(const ch of chunks.values()){if(W.inView((ch.ix+.5)*DCS,(ch.iy+.5)*DCS,DCS))continue;if(!best||ch.used<best.used)best=ch}if(!best)best=chunks.values().next().value;if(best){best.cv.width=1;chunks.delete(best.k)}}
+// celler (4 m) med innhold per chunk: bare de tegnes (skalert drawImage av hele chunker koster mye ved programvare-raster)
+function occMark(ch,x0,y0,x1,y1){const ox=ch.ix*DCS,oy=ch.iy*DCS,i0=Math.max(0,Math.floor((x0-ox)/4)),i1=Math.min(7,Math.floor((x1-ox)/4)),j0=Math.max(0,Math.floor((y0-oy)/4)),j1=Math.min(7,Math.floor((y1-oy)/4));
+ for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++)ch.occ[j*8+i]=1}
 function chunksFor(x0,y0,x1,y1,fn,a,b,c2,d,e,f){const i0=Math.floor(x0/DCS),i1=Math.floor(x1/DCS),j0=Math.floor(y0/DCS),j1=Math.floor(y1/DCS);
- for(let i=i0;i<=i1;i++)for(let j=j0;j<=j1;j++){const ch=getChunk(i,j);if(ch)fn(ch.x,a,b,c2,d,e,f)}}
+ for(let i=i0;i<=i1;i++)for(let j=j0;j<=j1;j++){const ch=getChunk(i,j);if(ch){occMark(ch,x0,y0,x1,y1);fn(ch.x,a,b,c2,d,e,f)}}}
 function _skid(g,x1,y1,x2,y2,w){g.lineWidth=w;g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke()}
 function skid(x1,y1,x2,y2,width,alpha,col){if(!ok(x1)||!ok(y1)||!ok(x2)||!ok(y2))return;const dx=x2-x1,dy=y2-y1;if(dx*dx+dy*dy>36)return;width=width||.22;const a=cl(alpha==null?.35:alpha,0,1);if(a<.01)return;
  const cs=col||'#141414';const p=width;
@@ -186,7 +193,7 @@ function skid(x1,y1,x2,y2,width,alpha,col){if(!ok(x1)||!ok(y1)||!ok(x2)||!ok(y2)
 function stamp(spr,x,y,r,rot,alpha,op){chunksFor(x-r,y-r,x+r,y+r,(g)=>{g.save();g.globalAlpha=alpha;g.globalCompositeOperation=op||'source-over';g.translate(x,y);g.rotate(rot);g.drawImage(spr,-r,-r,r*2,r*2);g.restore()})}
 function scorch(x,y,r){if(!ok(x)||!ok(y))return;r=cl(r||2,.3,30);stamp(scorchSpr[(R()*3)|0],x,y,r,R()*TAU,.9)}
 function oil(x,y,r){if(!ok(x)||!ok(y))return;r=cl(r||1,.2,12);stamp(oilSpr[(R()*2)|0],x,y,r,R()*TAU,.85)}
-function bakeBit(i){const x=px[i],y=py[i],s=ps[i],t=pt[i],ch=getChunk(Math.floor(x/DCS),Math.floor(y/DCS));if(!ch)return;const g=ch.x;g.globalCompositeOperation='source-over';
+function bakeBit(i){const x=px[i],y=py[i],s=ps[i],t=pt[i],ch=getChunk(Math.floor(x/DCS),Math.floor(y/DCS));if(!ch)return;occMark(ch,x-s,y-s,x+s,y+s);const g=ch.x;g.globalCompositeOperation='source-over';
  if(t===T_GLASS){g.globalAlpha=.75;g.fillStyle=pc[i]?'#9cc4dc':'#cfe6f5';g.fillRect(x-s*.4,y-s*.4,s*.8,s*.8);return}
  const co=Math.cos(pr[i])*s,si=Math.sin(pr[i])*s;g.globalAlpha=.92;g.fillStyle=pal[pc[i]].d;g.beginPath();g.moveTo(x+co-si*.55,y+si+co*.55);g.lineTo(x-co-si*.55,y-si+co*.55);g.lineTo(x-co+si*.55,y-si-co*.55);g.lineTo(x+co+si*.55,y+si-co*.55);g.closePath();g.fill()}
 function fadeDecals(dt){fadeT+=dt;if(W.track&&fadeT<20)return;if(fadeT<1||!chunks.size)return;fadeT=0;const arr=[...chunks.values()];fadeIdx=(fadeIdx+1)%arr.length;const g=arr[fadeIdx].x;g.save();g.setTransform(1,0,0,1,0,0);g.globalCompositeOperation='destination-out';g.globalAlpha=.06;g.fillStyle='#000';g.fillRect(0,0,DPX,DPX);g.restore()}
@@ -195,7 +202,7 @@ const puddles=[],ripples=[];
 function puddle(x,y,r,life){if(!ok(x)||!ok(y))return;for(const p of puddles){const d=Math.hypot(p.x-x,p.y-y);if(d<p.r*.9){p.r=Math.min(3.5,Math.sqrt(p.r*p.r+r*r*.35));p.life=Math.max(p.life,life||12);p.max=Math.max(p.max,p.life);return}}
  if(puddles.length>=90)puddles.shift();puddles.push({x,y,r,life:life||12,max:life||12,a:R()*TAU,e:.6+R()*.35})}
 function drawDecals(c){const v=W.cam.view,i0=Math.floor(v.x0/DCS),i1=Math.floor(v.x1/DCS),j0=Math.floor(v.y0/DCS),j1=Math.floor(v.y1/DCS);c.save();c.globalAlpha=1;c.imageSmoothingEnabled=true;
- for(let i=i0;i<=i1;i++)for(let j=j0;j<=j1;j++){const ch=chunks.get((i+10)*1000+(j+10));if(ch){ch.used=FXS.frame;c.drawImage(ch.cv,i*DCS,j*DCS,DCS,DCS)}}
+ for(let i=i0;i<=i1;i++)for(let j=j0;j<=j1;j++){const ch=chunks.get((i+10)*1000+(j+10));if(ch){ch.used=FXS.frame;const o=ch.occ,X=i*DCS,Y=j*DCS,P=DPX/8;for(let r=0;r<8;r++){let q=0;while(q<8){if(!o[r*8+q]){q++;continue}const a=q;while(q<8&&o[r*8+q])q++;c.drawImage(ch.cv,a*P,r*P,(q-a)*P,P,X+a*4,Y+r*4,(q-a)*4,4)}}}}
  // regnpytter i veibanen
  const wet=W.weather?W.weather.wet||0:0;if(wet>.05){const g=5,B=W.B,hr=W.RW/2-.6;c.fillStyle='rgba(38,52,72,'+(wet*.38).toFixed(3)+')';c.beginPath();
   for(let gx=Math.floor(v.x0/g);gx<=Math.ceil(v.x1/g);gx++)for(let gy=Math.floor(v.y0/g);gy<=Math.ceil(v.y1/g);gy++){let h=Math.imul(gx*374761393+gy*668265263,1274126177);h=((h^(h>>>13))>>>0)/4294967296;if(h>.16)continue;

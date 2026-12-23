@@ -240,10 +240,11 @@ W.inView=(x,y,r)=>{const v=W.cam.view;r=r||0;return x+r>v.x0&&x-r<v.x1&&y+r>v.y0
 W.toScreen=(x,y)=>({x:(x-W.cam.x)*W.cam.z+E.W/2,y:(y-W.cam.y)*W.cam.z+E.H/2});
 W.toWorld=(sx,sy)=>({x:(sx-E.W/2)/W.cam.z+W.cam.x,y:(sy-E.H/2)/W.cam.z+W.cam.y});
 W.persp=(x,y,h)=>({x:x+(x-W.cam.x)*h*W.PERS,y:y+(y-W.cam.y)*h*W.PERS});
-W.drawGround=function(c){const v=W.cam.view,B=W.B,RW=W.RW;c.fillStyle='#2a3b26';c.fillRect(v.x0-5,v.y0-5,v.x1-v.x0+10,v.y1-v.y0+10);
- c.fillStyle='#34373d';c.fillRect(Math.max(v.x0,-RW/2)-1,Math.max(v.y0,-RW/2)-1,Math.min(v.x1,W.SIZE+RW/2)-Math.max(v.x0,-RW/2)+2,Math.min(v.y1,W.SIZE+RW/2)-Math.max(v.y0,-RW/2)+2);
+/* Ytelse: hver piksel fylles helst én gang (gress bare når utsnittet går utenfor byen, fortau som ramme rundt kvartalet). */
+W.drawGround=function(c){const v=W.cam.view,B=W.B,RW=W.RW,m=4;if(v.x0-m<-RW/2||v.y0-m<-RW/2||v.x1+m>W.SIZE+RW/2||v.y1+m>W.SIZE+RW/2){c.fillStyle='#2a3b26';c.fillRect(v.x0-5,v.y0-5,v.x1-v.x0+10,v.y1-v.y0+10)}
+ c.fillStyle='#34373d';c.fillRect(Math.max(v.x0-m,-RW/2),Math.max(v.y0-m,-RW/2),Math.min(v.x1+m,W.SIZE+RW/2)-Math.max(v.x0-m,-RW/2),Math.min(v.y1+m,W.SIZE+RW/2)-Math.max(v.y0-m,-RW/2));
  const DC={river:'#235a78',res:'#3e5a35',downtown:'#5a5a5e',industry:'#4a4740',farm:'#6a6a30',forest:'#253d22',park:'#3f6a35'};
- for(const k of W.blocks){if(k.x1<v.x0||k.x0>v.x1||k.y1<v.y0||k.y0>v.y1)continue;c.fillStyle='#8d8b86';c.fillRect(k.x0,k.y0,k.x1-k.x0,k.y1-k.y0);c.fillStyle='#a3a19b';c.fillRect(k.x0,k.y0,k.x1-k.x0,.25);c.fillRect(k.x0,k.y0,.25,k.y1-k.y0);
+ for(const k of W.blocks){if(k.x1<v.x0||k.x0>v.x1||k.y1<v.y0||k.y0>v.y1)continue;c.fillStyle='#8d8b86';{const w=k.x1-k.x0,h=k.y1-k.y0,a=k.ix0-k.x0+.02,b=k.iy0-k.y0+.02;c.fillRect(k.x0,k.y0,w,b);c.fillRect(k.x0,k.y1-b,w,b);c.fillRect(k.x0,k.y0,a,h);c.fillRect(k.x1-a,k.y0,a,h)}c.fillStyle='#a3a19b';c.fillRect(k.x0,k.y0,k.x1-k.x0,.25);c.fillRect(k.x0,k.y0,.25,k.y1-k.y0);
   c.fillStyle=k.special==='bensin'||k.special==='lager'||k.special==='brann'||k.special==='politi'||k.special==='sykehus'?'#4d4f55':DC[k.d];c.fillRect(k.ix0,k.iy0,k.ix1-k.ix0,k.iy1-k.iy0);
   if(k.d==='res'||k.d==='park'){c.fillStyle='rgba(255,255,255,.03)';for(let i=0;i<8;i++)c.fillRect(k.ix0+((i*37+k.idx*13)%50),k.iy0+((i*23+k.idx*7)%50),3,2)}}
  // veimerking
@@ -372,7 +373,8 @@ const GAME={key:'sving_by',name:'Sving',sub:'Byen lever – kjør, krasj, tjen p
  down(x,y,id){const zb=W.zoomBtns();if(E.inR(zb.out,x,y)){W.setZoom((W.zoomMul||1)/1.25);return}if(E.inR(zb.inn,x,y)){W.setZoom((W.zoomMul||1)*1.25);return}
   if(W.touchDown(x,y,id))return;W.free[id]={x,y};const ks=Object.keys(W.free);if(ks.length===2){const a=W.free[ks[0]],b=W.free[ks[1]];W.pinch={d:Math.hypot(a.x-b.x,a.y-b.y)||1,z:W.zoomMul||1};W.selected=null;return}for(const m of W.mods)if(m.tap&&m.tap(x,y))return;const p=W.toWorld(x,y);W.selected=W.buildingAt(p.x,p.y,1);if(W.selected)W.selT=0},
  move(x,y,id){if(W.free[id]){W.free[id]={x,y};const ks=Object.keys(W.free);if(ks.length===2&&W.pinch){const a=W.free[ks[0]],b=W.free[ks[1]];W.setZoom(W.pinch.z*Math.hypot(a.x-b.x,a.y-b.y)/W.pinch.d)}return}W.touchMove(x,y,id)},up(x,y,id){delete W.free[id];if(Object.keys(W.free).length<2)W.pinch=null;W.touchUp(x,y,id)},key(code,d){W.key(code,d)},
- draw(c){const z=W.cam.z;c.fillStyle='#1d2a1b';c.fillRect(0,0,E.W,E.H);c.save();c.translate(E.W/2,E.H/2);c.scale(z,z);c.translate(-W.cam.x,-W.cam.y);
+ draw(c){const z=W.cam.z;c.save();// (ingen fullskjerm-bakgrunn: W.drawGround dekker hele utsnittet)
+  c.translate(E.W/2,E.H/2);c.scale(z,z);c.translate(-W.cam.x,-W.cam.y);
   W.drawGround(c);W.drawRiver(c);for(const m of W.mods)if(m.drawGround)m.drawGround(c);for(const m of W.mods)if(m.drawDecal)m.drawDecal(c);
   W.drawSignals(c);for(const m of W.mods)if(m.drawLow)m.drawLow(c);
   if(W.player.dbg){const p=W.player.dbg.getPosition();c.fillStyle='#fff';c.beginPath();c.arc(p.x,p.y,.8,0,7);c.fill()}
