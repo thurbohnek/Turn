@@ -1,0 +1,11 @@
+# YTELSE-2 status
+- 07:12 Startet. Bygget gammel (c0ef3a0) og ny (c0554f7) i out/ytelse2/. Grunnmåling pågår.
+- 07:40 Funn 1: `closePath` i skyggesveipet (render.js sweep) er O(stilengde) i Chrome → kvadratisk; ~2,3 ms/bilde i sentrum. Fjernet (fill lukker selv, pikselidentisk).
+- 07:55 Funn 2: kostnaden følger antall tegneoperasjoner (~1 µs fillRect, ~5–7 µs drawImage) og kameraet zoomer langt ut i fart (z 2,6 mot 4–10 før) → 4–6k operasjoner/bilde i bykjerne natt. Lys (fx.drawLight ~10 ms: lyskart 3,5 + multiply 3,4 + små lys 2,7) er verst. Neste: lyskart og bloom-emissiv i JS (én putImageData).
+- 08:20 Lyskart: små lys splattes i JS (Int32-buffer → én putImageData), store lys/kjegler som før. Pikselavvik ≤3/255. fx.drawLight 10,5 → ~9 ms (multiply-blit 3,4 og små glød 2,9 gjenstår).
+- 08:25 Funn 3: bloom-blitten i render.js har ligget inne i en `//`-kommentar siden FIKS-LØP (9a3913c) → bloom vises ikke, men ble beregnet (~2 ms natt). Beregnes nå bare med `W.render.bloomBlit=true` (lederen avgjør).
+- 08:40 Forsøkt og forkastet: vindusrader som strukket stripe (drawImage) – tregere enn mange små fillRect. Én sti for mange former – tregere (bekreftet).
+- 09:05 Utsnittsmargin for bygninger 30 m → eksakt (perspektivet skyver taket utover): pikselidentisk, men liten gevinst (Skia forkaster utenfor-tegning billig).
+- 09:15 Skyggesveip som konveks sekskant (én delsti i stedet for 3): pikselavvik ≤2/255, ~0,3–0,5 ms i ytre bydeler.
+- 09:20 Målt: per tegneoperasjon ~2–4 µs (sirkel/sti), fillRect source-over ~0,7 µs, drawImage ~4–10 µs; å samle mange former i én sti er TREGERE i Skia. Heltallsjustert 1:1-blit er billig (0,3 ms fullskjerm), skalert/subpiksel dyrt (2,5–3 ms).
+- 10:10 Bloom på igjen bare for 'høy' (lederens beslutning). Endelige målinger og rapport skrevet (notes/ytelse2-rapport.md). Ferdig.

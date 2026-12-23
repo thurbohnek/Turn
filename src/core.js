@@ -396,7 +396,7 @@ W.camDirector={active:false,z:10,x:0,y:0,lx:0,ly:0,pz:1,pzT:0,pzD:0,pzA:1,focusE
   const Sf=this.safe||{t:0,b:0,l:0,r:0},mE=Sf.m==null?44:Math.min(44,Sf.m),fx0=Sf.l,fx1=E.W-Sf.r,fy0=Sf.t,fy1=E.H-Sf.b,fcx=(fx0+fx1)/2,fcy=(fy0+fy1)/2;
   const hx=Math.max(20,(fx1-fx0)/2-mE),hy=Math.max(20,(fy1-fy0)/2-mE),e=Math.min(Math.abs(ux)>1e-3?hx/Math.abs(ux):1e9,Math.abs(uy)>1e-3?hy/Math.abs(uy):1e9);
   const kb=W.raceMode?E.clamp((sp-3)/14,0,1):E.clamp((sp-3)/10,0,1)*.6,ahead=e*(1+kb)+mE*.6,need=sp*(hx<hy?2.1+.2*Math.abs(ux):2.1+.2*Math.abs(uy)); // langs skjermens lange akse 2,1 s, på tvers 2,3 s; utzoomen ellers mindre i fart (bilen større)
-  if(W.raceMode&&need>1)zt=Math.min(zt,ahead/need);zt=Math.max(zt,base*.24);
+  if(W.raceMode&&need>1)zt=Math.min(zt,ahead/need);zt=Math.max(zt,base*.34);
   this.csx=E.damp(this.csx==null?fcx:this.csx,fcx-ux*e*kb,3,rdt);this.csy=E.damp(this.csy==null?fcy:this.csy,fcy-uy*e*kb,3,rdt);
   // fartsfølelse i løp: fartslinjer fra ~90 km/t, uskarphet og lett risting over ~150 km/t
   if(W.raceMode&&pv&&!this.cin&&rdt>0){const kf=E.clamp((sp-25)/30,0,1);if(kf>0&&W.fx.speedLines)W.fx.speedLines(kf*(pv.nitroOn?1.3:.95));

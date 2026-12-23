@@ -20,7 +20,7 @@ const QS={
  lav:    {dpr:1.25,direct:1,sh:.25,small:0,bloom:0,blur:0,grade:0,flare:0,gl:0,win:1,ao:0}};
 const ORDER=['lav','medium','høy'];
 let saved=null;try{saved=localStorage.getItem('sving_quality')}catch(e){}
-const RS={_q:saved&&QS[saved]?saved:'høy',auto:!(saved&&QS[saved]),post:{bloom:1,grade:1,vignette:1,ca:1,blur:1},carShadows:true,drawRamps:false,
+const RS={bloomBlit:null,_q:saved&&QS[saved]?saved:'høy',auto:!(saved&&QS[saved]),post:{bloom:1,grade:1,vignette:1,ca:1,blur:1},carShadows:true,drawRamps:false,
  dbg:{},stats:{ft:16.7,shadow:0,post:0,win:0,casters:0,gl:false,glFail:''},
  _bb:0,_bbT:0,_sl:0,_slT:0,_ceil:2,_slowT:0,_fastT:0,_last:0};
 Object.defineProperty(RS,'quality',{get(){return RS._q},set(q){RS.setQuality(q)},enumerable:true});
@@ -70,12 +70,27 @@ RS.shadowMask=()=>shL;
 const PXs=new Float32Array(32),PYs=new Float32Array(32);
 // Sveip et konvekst polygon (PXs/PYs, n hjørner, positiv orientering) fra høyde z0 til z1 langs solretningen.
 let SWL=null;// lag som får bbox-merking fra sweep (null = direkte tegning)
-function sweep(X,n,z0,z1){const ox=SUN.dir.x,oy=SUN.dir.y,ax=ox*z0,ay=oy*z0,bx=ox*z1,by=oy*z1,dx=bx-ax,dy=by-ay;
+// (YTELSE-2) Sveipet konvekst polygon = konveks innhylling av grunnflate og topp (Minkowski-sum med solretningen): én sekskant i stedet for
+// topp + to sidekvadrater (+ grunnflate). Samme dekning (fill er union); for z0≈0 blir også grunnflaten med, men den ligger under kasteren selv.
+// Brukes når hel=true (hele bygninger, biler, rekvisitter); skadde celler/murer bruker den gamle formen.
+const HXs=new Float32Array(16),HYs=new Float32Array(16);
+function sweepHull(X,n,z0,z1){const ox=SUN.dir.x,oy=SUN.dir.y,ax=ox*z0,ay=oy*z0,bx=ox*z1,by=oy*z1,dx=bx-ax,dy=by-ay;
  if(SWL){let x0=PXs[0],x1=x0,y0=PYs[0],y1=y0;for(let i=1;i<n;i++){const x=PXs[i],y=PYs[i];if(x<x0)x0=x;else if(x>x1)x1=x;if(y<y0)y0=y;else if(y>y1)y1=y}
   SWL.markW(x0+Math.min(ax,bx),y0+Math.min(ay,by),x1+Math.max(ax,bx),y1+Math.max(ay,by))}
- X.moveTo(PXs[0]+bx,PYs[0]+by);for(let i=1;i<n;i++)X.lineTo(PXs[i]+bx,PYs[i]+by);X.closePath();
- if(z0>.05){X.moveTo(PXs[0]+ax,PYs[0]+ay);for(let i=1;i<n;i++)X.lineTo(PXs[i]+ax,PYs[i]+ay);X.closePath()}
- for(let i=0;i<n;i++){const j=i+1===n?0:i+1,ex=PXs[j]-PXs[i],ey=PYs[j]-PYs[i];if(ex*dy-ey*dx>=0){X.moveTo(PXs[i]+ax,PYs[i]+ay);X.lineTo(PXs[j]+ax,PYs[j]+ay);X.lineTo(PXs[j]+bx,PYs[j]+by);X.lineTo(PXs[i]+bx,PYs[i]+by);X.closePath()}}}
+ let cx=0,cy=0;for(let i=0;i<n;i++){cx+=PXs[i];cy+=PYs[i]}cx/=n;cy/=n;
+ // kant i: utovernormal · d > 0 → forkant (flyttes til b), ellers bakkant (flyttes til a)
+ let m=0;const lead=EDG;for(let i=0;i<n;i++){const j=i+1===n?0:i+1,ex=PXs[j]-PXs[i],ey=PYs[j]-PYs[i];let nx=ey,ny=-ex;if(nx*((PXs[i]+PXs[j])/2-cx)+ny*((PYs[i]+PYs[j])/2-cy)<0){nx=-nx;ny=-ny}lead[i]=nx*dx+ny*dy>0?1:0}
+ for(let i=0;i<n;i++){const p=i===0?n-1:i-1,lp=lead[p],li=lead[i];
+  if(lp===li){HXs[m]=PXs[i]+(li?bx:ax);HYs[m]=PYs[i]+(li?by:ay);m++}else{HXs[m]=PXs[i]+(lp?bx:ax);HYs[m]=PYs[i]+(lp?by:ay);m++;HXs[m]=PXs[i]+(li?bx:ax);HYs[m]=PYs[i]+(li?by:ay);m++}}
+ X.moveTo(HXs[0],HYs[0]);for(let i=1;i<m;i++)X.lineTo(HXs[i],HYs[i])}
+const EDG=new Uint8Array(16);
+function sweep(X,n,z0,z1,hel){if(hel&&RS.hull!==false)return sweepHull(X,n,z0,z1);const ox=SUN.dir.x,oy=SUN.dir.y,ax=ox*z0,ay=oy*z0,bx=ox*z1,by=oy*z1,dx=bx-ax,dy=by-ay;
+ if(SWL){let x0=PXs[0],x1=x0,y0=PYs[0],y1=y0;for(let i=1;i<n;i++){const x=PXs[i],y=PYs[i];if(x<x0)x0=x;else if(x>x1)x1=x;if(y<y0)y0=y;else if(y>y1)y1=y}
+  SWL.markW(x0+Math.min(ax,bx),y0+Math.min(ay,by),x1+Math.max(ax,bx),y1+Math.max(ay,by))}
+ // (YTELSE-2) ingen closePath: fill() lukker delstiene selv, og closePath koster O(stilengde) i Chrome – med hundrevis av delstier ble det ~2 ms per bilde
+ X.moveTo(PXs[0]+bx,PYs[0]+by);for(let i=1;i<n;i++)X.lineTo(PXs[i]+bx,PYs[i]+by);
+ if(z0>.05){X.moveTo(PXs[0]+ax,PYs[0]+ay);for(let i=1;i<n;i++)X.lineTo(PXs[i]+ax,PYs[i]+ay)}
+ for(let i=0;i<n;i++){const j=i+1===n?0:i+1,ex=PXs[j]-PXs[i],ey=PYs[j]-PYs[i];if(ex*dy-ey*dx>=0){X.moveTo(PXs[i]+ax,PYs[i]+ay);X.lineTo(PXs[j]+ax,PYs[j]+ay);X.lineTo(PXs[j]+bx,PYs[j]+by);X.lineTo(PXs[i]+bx,PYs[i]+by)}}}
 // strek (skygge av stolpe/tre/tank) med bbox-merking
 function segW(X,x0,y0,x1,y1,lw){if(SWL){const r=lw/2;SWL.markW(Math.min(x0,x1)-r,Math.min(y0,y1)-r,Math.max(x0,x1)+r,Math.max(y0,y1)+r)}}
 function rectPts(x0,y0,x1,y1){PXs[0]=x0;PYs[0]=y0;PXs[1]=x1;PYs[1]=y0;PXs[2]=x1;PYs[2]=y1;PXs[3]=x0;PYs[3]=y1;return 4}
@@ -91,12 +106,12 @@ function drawShadowLayer(c){const q=Q(),v=W.cam.view,L=SUN.len,mx=Math.abs(SUN.d
  for(const b of W.buildings){const h=bShadowH(b),ex=mx*h+2,ey=my*h+2;if(b.x1+ex<v.x0||b.x0-ex>v.x1||b.y1+ey<v.y0||b.y0-ey>v.y1)continue;b._sh=h;visB.push(b);if(b.round)continue;n++;
   const G=b.G;
   if(G&&G.nb>0&&!b.ruined&&G.st){const nx=G.nx;for(let k=0;k<G.n;k++){if(G.st[k])continue;const i=k%nx,j=(k/nx)|0,x0=b.x0+i*G.cw,y0=b.y0+j*G.ch;rectPts(x0,y0,x0+G.cw,y0+G.ch);sweep(X,4,0,h*(G.hf?G.hf[k]:1))}}
-  else{rectPts(b.x0,b.y0,b.x1,b.y1);sweep(X,4,0,h)}}
+  else{rectPts(b.x0,b.y0,b.x1,b.y1);sweep(X,4,0,h,!b.ruined&&!b.collapsing)}}
  if(W.propSpots&&q.small){for(const s of W.propSpots){if(s.type!=='mur'||s.broken)continue;const mxp=(s.x0+s.x1)/2,myp=(s.y0+s.y1)/2;if(!W.inView(mxp,myp,30))continue;const h=s.h||1,dx=SUN.dir.x*h,dy=SUN.dir.y*h,t2=(s.thick||.5)/2,hor=Math.abs(s.y1-s.y0)<Math.abs(s.x1-s.x0);
   rectPts(Math.min(s.x0,s.x1)-(hor?0:t2),Math.min(s.y0,s.y1)-(hor?t2:0),Math.max(s.x0,s.x1)+(hor?0:t2),Math.max(s.y0,s.y1)+(hor?t2:0));sweep(X,4,0,h)}}
  if(!RS.dbg.small){
   for(const veh of W.vehicles){if(!veh.body||veh._dead||veh.inWater||veh.sunk)continue;const z=Math.max(0,veh.z||0),h=veh.h||(veh.len>7?3:1.45),r=veh.len+(h+z)*L;if(!W.inView(veh.x,veh.y,r))continue;
-   boxPts(veh.x,veh.y,veh.a||0,(veh.len||4.4)*.96,(veh.wid||1.9)*.94);sweep(X,4,z+.25,z+h);n++}
+   boxPts(veh.x,veh.y,veh.a||0,(veh.len||4.4)*.96,(veh.wid||1.9)*.94);sweep(X,4,z+.25,z+h,true);n++}
   for(const r of W.props){if(r._dead||r.state==='gone'||r.shadow)continue;const t=r.type;if(t==='tre'||t==='lykt'||t==='signal'||t==='skilt')continue;if(!W.inView(r.x,r.y,8))continue;
    const D=r.D||{},h=PROPH[t]!=null?PROPH[t]:r.h||1;if(D.bx){boxPts(r.x,r.y,r.a||0,t==='container'?r.w:D.bx[0],t==='container'?r.h:D.bx[1]);sweep(X,4,0,h);n++}
    else if(t==='gjerde'){boxPts(r.x,r.y,r.a||0,r.len||2.4,.12);sweep(X,4,0,h);n++}
@@ -165,7 +180,7 @@ function drawWindowsLit(c){const night=SUN.night;if(night<.3||!Q().win)return;co
  c.globalCompositeOperation='lighter';const a1=Math.min(1,(night-.3)*1.6);
  const PX=(x,h)=>x+(x-CX)*h*K,PY=(y,h)=>y+(y-CY)*h*K;
  c.beginPath();let n=0;
- for(const b of W.buildings){if(b.ruined||b.collapsing||b.round||b.power===false||(b.burning||0)>.05)continue;if(b.x1<v.x0-30||b.x0>v.x1+30||b.y1<v.y0-30||b.y0>v.y1+30)continue;const h=b.hgt;if(h<=5)continue;if(b.hp<b.hpMax*.75)continue;
+ for(const b of W.buildings){if(b.ruined||b.collapsing||b.round||b.power===false||(b.burning||0)>.05)continue;const mg=W.viewMargin&&!(W.DS&&W.DS.cull===false)?W.viewMargin(1.5):30;if(b.x1<v.x0-mg||b.x0>v.x1+mg||b.y1<v.y0-mg||b.y0>v.y1+mg)continue;const h=b.hgt;if(h<=5)continue;if(b.hp<b.hpMax*.75)continue;
   const fl=Math.floor(h/3.2);const gnx=b.gnx||Math.max(1,Math.round(b.w/3.5)),gny=b.gny||Math.max(1,Math.round(b.h/3.5));
   const face=(ax,ay,bx,by,ncol)=>{const mx=(ax+bx)/2,my=(ay+by)/2,proj=Math.hypot(PX(mx,h)-mx,PY(my,h)-my)/(h/3.2);if(proj<.45)return;const ew=Math.abs(ax-bx)<.01,colW=Math.hypot(bx-ax,by-ay)/ncol,ws=Math.min(1,colW*.42),wh=Math.min(.8,proj*.55),WW=(ew?wh:ws)*1.25,WH=(ew?ws:wh)*1.25;
    for(let f=0;f<fl;f++){const hh=(f+.55)*3.2*(h/(fl*3.2));if(hh<.4||hh>h-.4)continue;for(let q=0;q<ncol;q++){const rnd1=((b.id*31+f*7+q*13)%10)/10;if(!(rnd1<.45+(b.res?.2:0)))continue;const u=(q+.5)/ncol,X=PX(lerp(ax,bx,u),hh),Y=PY(lerp(ay,by,u),hh);c.rect(X-WW/2,Y-WH/2,WW,WH);n++}}};
@@ -205,10 +220,15 @@ function ensure(cv,w,h){if(!cv)return mk(w,h);if(cv.width!==(w|0)||cv.height!==(
 function speedK(){const P=W.player,sp=Math.hypot(P.vx||0,P.vy||0),v=P.veh,nit=v&&(v.nitroOn||v.boost>0)?1:0;let k=sstep(32,62,sp)*.75+nit*.55;if(RS._bbT>0)k+=RS._bb;return cl(k,0,1.4)}
 // emissiv bloom fra lyskildene (billig: ingen tilbakelesing av hovedlerretet)
 const BT=E.tiles(8);// skitne fliser i B1 (bloom blittes bare der det finnes lys)
-function emissive(x,bw,bh,night){const L=W.lights,sprF=W.fx&&W.fx._lightSpr;if(!sprF||!L.length)return;const k=W.cam.z*bw/E.W,ox=bw/2,oy=bh/2,cx=W.cam.x,cy=W.cam.y;x.globalCompositeOperation='lighter';
+// (YTELSE-2) spl: B1 er svart (medium) → lysene splattes i JS og legges inn med én putImageData i stedet for én drawImage per lys
+let EA=null,EI=null;
+function emissive(x,bw,bh,night,spl){const L=W.lights,sprF=W.fx&&W.fx._lightSpr,SP=spl&&W.fx&&W.fx._splat;if(!sprF||!L.length)return false;const k=W.cam.z*bw/E.W,ox=bw/2,oy=bh/2,cx=W.cam.x,cy=W.cam.y;x.globalCompositeOperation='lighter';
+ if(SP&&(!EA||EA.length!==bw*bh*3)){EA=new Int32Array(bw*bh*3);EI=x.createImageData(bw,bh)}let nS=0;
  for(let i=0;i<L.length;i++){const l=L[i];if(!ok(l.x)||!ok(l.y))continue;const la=Math.min(1.3,l.a==null?1:l.a),w=l.bloom||l.day||l.flare?1:night>.25?night*.8:0;if(w<=0)continue;
   let r=(l.cone?2.6:Math.min(14,Math.max(1.4,l.r*.45)))*k;if(r<.6)r=.6;const sx=(l.x-cx)*k+ox,sy=(l.y-cy)*k+oy;if(sx<-r||sx>bw+r||sy<-r||sy>bh+r)continue;
-  x.globalAlpha=Math.min(1,la*w*(l.r<4.5?.9:.4));x.drawImage(sprF(l.c),sx-r,sy-r,r*2,r*2);BT.mark(sx-r-10,sy-r-10,sx+r+10,sy+r+10)}x.globalAlpha=1}
+  const ga=Math.min(1,la*w*(l.r<4.5?.9:.4));
+  if(SP){if(!nS)EA.fill(0);SP.light(EA,bw,bh,sx,sy,r,l.c,ga);nS++}else{x.globalAlpha=ga;x.drawImage(sprF(l.c),sx-r,sy-r,r*2,r*2)}BT.mark(sx-r-10,sy-r-10,sx+r+10,sy+r+10)}
+ if(SP&&nS){SP.out(EA,EI,0,0,0);x.putImageData(EI,0,0)}x.globalAlpha=1;return nS>0}
 // fx.js kaller denne mens lyskartet (multiply) bygges: vignett og varm solside bakes inn gratis
 let VM=null;
 RS.bakeLM=function(x,w,h){if(RS.dbg.off)return;x.setTransform(1,0,0,1,0,0);
@@ -229,16 +249,22 @@ function post2D(c,dt){const q=Q(),P=RS.post,cw=E.cv.width,ch=E.cv.height,night=S
   x.globalCompositeOperation='destination-in';const g=x.createRadialGradient(sw/2,sh/2,Math.min(sw,sh)*.18,sw/2,sh/2,Math.hypot(sw,sh)*.55);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,1)');x.fillStyle=g;x.fillRect(0,0,sw,sh);
   const pv=W.player.veh,cs=pv?carScr(pv):null,fx=cs?cl(cs.x,0,E.W)*E.dpr:cw/2,fy=cs?cl(cs.y,0,E.H)*E.dpr:ch/2;for(let i=1;i<=q.blur;i++){const s=1+.018*i*sk;c.globalAlpha=Math.min(.5,.34*sk)/Math.sqrt(i);c.drawImage(SB,fx-cw*s/2,fy-ch*s/2,cw*s,ch*s)}c.globalAlpha=1}
  // --- bloom: nedskalering, x^4 (myk terskel), tre skalaer, additivt ---
- if(q.bloom&&P.bloom>0&&!RS.dbg.nobloom){const t0=performance.now(),bw=Math.max(8,(E.W*.25)|0),bh=Math.max(8,(E.H*.25)|0);B1=ensure(B1,bw,bh);B2=ensure(B2,bw>>1,bh>>1);B3=ensure(B3,bw>>2,bh>>2);
+ // (YTELSE-2) Blitten av bloom lå ved et uhell inne i en kommentar fra FIKS-LØP (9a3913c) til c0554f7, så bloom har ikke vært synlig siden.
+ // Etter lederens beslutning: bloom blittes (og beregnes) bare på 'høy' (også når auto lander på høy); medium/lav verken beregner eller viser den.
+ // RS.bloomBlit=true/false overstyrer (null = etter kvalitet). Se notes/ytelse2-rapport.md.
+ if(q.bloom&&P.bloom>0&&!RS.dbg.nobloom&&(RS.bloomBlit==null?RS._q==='høy':RS.bloomBlit)){const t0=performance.now(),bw=Math.max(8,(E.W*.25)|0),bh=Math.max(8,(E.H*.25)|0);B1=ensure(B1,bw,bh);B2=ensure(B2,bw>>1,bh>>1);B3=ensure(B3,bw>>2,bh>>2);
   const x1=B1.getContext('2d');x1.setTransform(1,0,0,1,0,0);x1.globalAlpha=1;x1.imageSmoothingEnabled=true;BT.reset(bw,bh);
   if(q.bloom>=2){BT.markAll();x1.globalCompositeOperation='copy';x1.drawImage(E.cv,0,0,bw,bh);x1.globalCompositeOperation='multiply';x1.drawImage(B1,0,0);x1.drawImage(B1,0,0);if(night<.5)x1.drawImage(B1,0,0)} // terskel: x^4 natt, x^8 dag
-  else{x1.globalCompositeOperation='copy';x1.fillStyle='#000';x1.fillRect(0,0,bw,bh)}
-  if(!RS.dbg.noem)emissive(x1,bw,bh,night);
+  const spl=q.bloom<2&&RS.splat!==false&&!RS.dbg.noem;let put=false;
+  if(spl)put=emissive(x1,bw,bh,night,true); // putImageData skriver hele B1 (svart der det ikke er lys)
+  if(q.bloom<2&&!put){x1.globalCompositeOperation='copy';x1.fillStyle='#000';x1.fillRect(0,0,bw,bh)}
+  if(!spl&&!RS.dbg.noem)emissive(x1,bw,bh,night,false);
   const x2=B2.getContext('2d');x2.globalCompositeOperation='copy';x2.drawImage(B1,0,0,B2.width,B2.height);const x3=B3.getContext('2d');x3.globalCompositeOperation='copy';x3.drawImage(B2,0,0,B3.width,B3.height);
   x2.globalCompositeOperation='lighter';x2.globalAlpha=.8;x2.drawImage(B3,0,0,B2.width,B2.height);
   // samle skalaene i B1 (én fullskjerms-blit): B1 = .45·B1 + .75·(B2+B3)
   x1.globalCompositeOperation='copy';x1.globalAlpha=.45;x1.drawImage(B1,0,0);x1.globalCompositeOperation='lighter';x1.globalAlpha=.75;x1.drawImage(B2,0,0,bw,bh);x1.globalAlpha=1;
-  const s=P.bloom*(RS.bloomMul==null?1:RS.bloomMul)*(q.bloom>=2?(.35+night*.12+SUN.warm*.1):(.55+night*.35)); // bloomMul: race.js demper på pallen (FIKS-LØP)c.globalCompositeOperation='lighter';c.globalAlpha=Math.min(1,s);if(!RS.dbg.noblit){const fx=cw/bw,fy=ch/bh;BT.runs((sx,sy,sw,sh)=>c.drawImage(B1,sx,sy,sw,sh,sx*fx,sy*fy,sw*fx,sh*fy))}c.globalAlpha=1;RS.stats.bloomTiles=BT.full?-1:BT.n;
+  const s=P.bloom*(RS.bloomMul==null?1:RS.bloomMul)*(q.bloom>=2?(.35+night*.12+SUN.warm*.1):(.55+night*.35)); // bloomMul: race.js demper på pallen (FIKS-LØP)
+  c.globalCompositeOperation='lighter';c.globalAlpha=Math.min(1,s);if(!RS.dbg.noblit){const fx=cw/bw,fy=ch/bh;BT.runs((sx,sy,sw,sh)=>c.drawImage(B1,sx,sy,sw,sh,sx*fx,sy*fy,sw*fx,sh*fy))}c.globalAlpha=1;RS.stats.bloomTiles=BT.full?-1:BT.n;
   RS.stats.bloom=(RS.stats.bloom||0)*.9+(performance.now()-t0)*.1}
  // --- fargegradering ---
  if(q.grade&&P.grade>0&&!glActive&&!RS.dbg.nograde){const g=P.grade;let col=null,a=0;

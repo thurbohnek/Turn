@@ -43,6 +43,31 @@ function lightSpr(col){let s=_lspr.get(col);if(s)return s;const c=rgbOf(col),w=[
  const S=128;s=mk(S);const x=s.getContext('2d'),g=x.createRadialGradient(S/2,S/2,0,S/2,S/2,S/2);
  g.addColorStop(0,'rgba('+(w[0]|0)+','+(w[1]|0)+','+(w[2]|0)+',1)');g.addColorStop(.2,'rgba('+c+',.82)');g.addColorStop(.5,'rgba('+c+',.42)');g.addColorStop(.78,'rgba('+c+',.13)');g.addColorStop(1,'rgba('+c+',0)');
  x.fillStyle=g;x.fillRect(0,0,S,S);if(_lspr.size>80)_lspr.clear();_lspr.set(col,s);return s}
+/* (YTELSE-2) små lys «splattes» i JS rett i et Float32-buffer i stedet for én drawImage per lys: i programvare-raster koster hver
+   tegneoperasjon 5–7 µs, og med kameraet langt ute i fart er det 300–500 lys i bildet (mest vinduslys). Samme profil som lightSpr
+   (radial gradient med samme stopp, evaluert i pikselsenteret), lagt til additivt som 'lighter'. Store lys (> SPL_R px) tegnes fortsatt som sprite. */
+const SPL_N=1024,SPL_R=16,_llut=new Map(),SPL_LE=new Uint8Array(new Uint32Array([1]).buffer)[0]===1;
+// LUT: premultiplisert farge ×256 (heltall) indeksert med (avstand/r)²·1024; tre siste plasser: energi for de minste lysene
+function lightLut(col){let L=_llut.get(col);if(L)return L;const c=rgbOf(col),w=[Math.min(255,c[0]*.5+128)|0,Math.min(255,c[1]*.5+128)|0,Math.min(255,c[2]*.5+128)|0];
+ const st=[[0,w,1],[.2,c,.82],[.5,c,.42],[.78,c,.13],[1,c,0]];L=new Int32Array(SPL_N*3+3);const e=[0,0,0];
+ for(let i=0;i<SPL_N;i++){const t=Math.sqrt((i+.5)/SPL_N);let k=0;while(k<3&&t>st[k+1][0])k++;const A=st[k],B=st[k+1],u=(t-A[0])/(B[0]-A[0]),a=A[2]+(B[2]-A[2])*u;
+  for(let j=0;j<3;j++){const v=(A[1][j]+(B[1][j]-A[1][j])*u)*a*256;L[i*3+j]=Math.round(v);e[j]+=v}}
+ // ∫∫ over kvadratet [-1,1]² av profilen = π·snitt over t² (lik vekt per indeks)
+ for(let j=0;j<3;j++)L[SPL_N*3+j]=Math.round(e[j]/SPL_N*Math.PI);
+ if(_llut.size>80)_llut.clear();_llut.set(col,L);return L}
+// legg et lys (senter sx,sy, radius r i bufferpiksler, styrke ga) til A (Int32, w·h·3, verdier ×256)
+function splatLight(A,w,h,sx,sy,r,col,ga){if(!(r>0)||!(ga>0))return;const L=lightLut(col),g=Math.round(ga*256);
+ if(r<1.5){// lite lys: energibevarende bilineær fordeling (som en nedskalert sprite i snitt)
+  const k=r*r*ga,fx=sx-.5,fy=sy-.5,ix=Math.floor(fx),iy=Math.floor(fy),ax=fx-ix,ay=fy-iy,er=L[SPL_N*3]*k,eg=L[SPL_N*3+1]*k,eb=L[SPL_N*3+2]*k;
+  for(let q=0;q<4;q++){const x=ix+(q&1),y=iy+(q>>1);if(x<0||y<0||x>=w||y>=h)continue;const f=((q&1)?ax:1-ax)*((q>>1)?ay:1-ay),p=(y*w+x)*3;A[p]+=er*f|0;A[p+1]+=eg*f|0;A[p+2]+=eb*f|0}return}
+ const y0=Math.max(0,Math.floor(sy-r)),y1=Math.min(h-1,Math.ceil(sy+r)),ir2=SPL_N/(r*r),r2=r*r;
+ for(let y=y0;y<=y1;y++){const dy=y+.5-sy,d2=r2-dy*dy;if(d2<=0)continue;const hw=Math.sqrt(d2);let x0=Math.ceil(sx-hw-.5),x1=Math.floor(sx+hw-.5);if(x0<0)x0=0;if(x1>w-1)x1=w-1;
+  const dy2=dy*dy*ir2;let p=(y*w+x0)*3;
+  for(let x=x0;x<=x1;x++,p+=3){const dx=x+.5-sx;let q=(dx*dx*ir2+dy2)|0;if(q>=SPL_N)q=SPL_N-1;const i=q*3;A[p]+=(L[i]*g)>>8;A[p+1]+=(L[i+1]*g)>>8;A[p+2]+=(L[i+2]*g)>>8}}}
+// buffer → ImageData (b0..b2: bakgrunnsfarge som legges til, alpha 255)
+function splatOut(A,img,b0,b1,b2){const n=A.length/3;
+ if(SPL_LE){const D=img._u32||(img._u32=new Uint32Array(img.data.buffer));for(let i=0,p=0;i<n;i++,p+=3){let r=b0+((A[p]+128)>>8),g=b1+((A[p+1]+128)>>8),b=b2+((A[p+2]+128)>>8);if(r>255)r=255;if(g>255)g=255;if(b>255)b=255;D[i]=(0xff000000|b<<16|g<<8|r)>>>0}}
+ else{const D=img.data;for(let i=0,p=0,q=0;i<n;i++,p+=3,q+=4){D[q]=b0+((A[p]+128)>>8);D[q+1]=b1+((A[p+1]+128)>>8);D[q+2]=b2+((A[p+2]+128)>>8);D[q+3]=255}}}
 const CONE_BASE=.42,CONE_TB=Math.tan(CONE_BASE),_cspr=new Map();
 function coneSpr(col){let s=_cspr.get(col);if(s)return s;const c=rgbOf(col),S=128;s=mk(S);const x=s.getContext('2d'),id=x.createImageData(S,S),d=id.data;
  for(let j=0;j<S;j++)for(let i=0;i<S;i++){const dx=i+.5,dy=j+.5-S/2,r=Math.hypot(dx,dy),an=Math.abs(Math.atan2(dy,dx));
@@ -388,6 +413,7 @@ W.fx={
  ambient(){return ambient()},
  _dark(){return FXS.dark},
  _lightSpr:lightSpr,
+ _splat:{light:splatLight,out:splatOut,R:SPL_R,S:FXS}, // (YTELSE-2) brukes av render.js (bloom-emissiv)
  _drawTireSmoke(c){drawTireSmoke(c)},
  wind:FXS.wind,
  types(){const o=new Array(NT).fill(0);for(let i=0;i<NP;i++)o[pt[i]]++;return o},
@@ -606,7 +632,7 @@ SOUNDS.thunder=function(D,t){N(D,{t:t+.5+R(),ft:'lowpass',f:500,f2:60,d:4,v:.9,b
 /* =====================================================================
    BELYSNING (lyskart i halv oppløsning, multiply) + regn og refleksjoner
    ===================================================================== */
-let LC=null,LX=null;const LM=24,LS=.5;
+let LC=null,LX=null,LA=null,LI=null;const LM=24,LS=.5,BIG=[];
 const C_NIGHT=[30,40,84],C_DUSK=[250,158,110],C_DAWN=[230,170,178],C_DAY=[255,255,255];
 function ambient(){const dl=W.daylight(),h=W.clock%24,D=h<12?C_DAWN:C_DUSK,rain=W.weather?W.weather.rain||0:0;let a,b,t;
  if(dl>=.5){a=D;b=C_DAY;t=(dl-.5)*2;t=t*t*(3-2*t)}else{a=C_NIGHT;b=D;t=dl*2;t=t*t}
@@ -616,9 +642,17 @@ function ambient(){const dl=W.daylight(),h=W.clock%24,D=h<12?C_DAWN:C_DUSK,rain=
 function drawLight(c){const am=ambient(),dark=1-(am[0]*.3+am[1]*.59+am[2]*.11)/255;FXS.dark=dark;const rain=W.weather?W.weather.rain||0:0,wet=W.weather?W.weather.wet||0:0;
  const rdt=Math.min(.05,Math.max(0,E.rt-FXS.lastRT));FXS.lastRT=E.rt;
  if(dark>.004){const w=Math.ceil((E.W+2*LM)*LS),h=Math.ceil((E.H+2*LM)*LS);if(!LC){LC=mk(w,h);LX=LC.getContext('2d')}if(LC.width!==w||LC.height!==h){LC.width=w;LC.height=h}
-  const x=LX;x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='source-over';x.globalAlpha=1;x.fillStyle='rgb('+(am[0]|0)+','+(am[1]|0)+','+(am[2]|0)+')';x.fillRect(0,0,w,h);x.globalCompositeOperation='lighter';
-  const z=W.cam.z*LS,ox=(E.W/2+LM)*LS,oy=(E.H/2+LM)*LS,cx=W.cam.x,cy=W.cam.y,boost=.55+dark*1.1;
+  const x=LX;x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='source-over';x.globalAlpha=1;
+  const z=W.cam.z*LS,ox=(E.W/2+LM)*LS,oy=(E.H/2+LM)*LS,cx=W.cam.x,cy=W.cam.y,boost=.55+dark*1.1,a0=am[0]|0,a1=am[1]|0,a2=am[2]|0;
+  // (YTELSE-2) små lys splattes i JS (én putImageData), store lys og frontlyskjegler tegnes etterpå som før ('lighter' er additivt, rekkefølgen spiller ingen rolle)
+  const spl=FXS.splat!==false;if(spl&&(!LA||LA.length!==w*h*3)){LA=new Int32Array(w*h*3);LI=x.createImageData(w,h)}let nS=0;BIG.length=0;
   const L=W.lights;for(let i=0;i<L.length;i++){const l=L[i];if(!ok(l.x)||!ok(l.y))continue;const sx=(l.x-cx)*z+ox,sy=(l.y-cy)*z+oy,la=l.a==null?1:l.a;
+   if(l.cone){BIG.push(i);continue}
+   const r=(l.r||0)*z;if(r<.7||sx<-r||sx>w+r||sy<-r||sy>h+r)continue;
+   if(spl&&r<=SPL_R){let g=0;for(let k=Math.min(2,la*boost);k>.02;k-=1)g+=Math.min(1,k);if(g>0){if(!nS)LA.fill(0);splatLight(LA,w,h,sx,sy,r,l.c,g);nS++}}else BIG.push(i)}
+  if(nS){splatOut(LA,LI,a0,a1,a2);x.putImageData(LI,0,0)}else{x.fillStyle='rgb('+a0+','+a1+','+a2+')';x.fillRect(0,0,w,h)}
+  x.globalCompositeOperation='lighter';
+  for(const i of BIG){const l=L[i],sx=(l.x-cx)*z+ox,sy=(l.y-cy)*z+oy,la=l.a==null?1:l.a;
    if(l.cone){const cn=l.cone,len=(cn.len||16)*z;if(sx>-len&&sx<w+len&&sy>-len&&sy<h+len){const an=cn.a||0,spd=cl(cn.spread||.4,.05,1.2),hh=len*Math.tan(spd)/(2*CONE_TB);const co=Math.cos(an),si=Math.sin(an),cs=coneSpr(l.c);x.setTransform(co,si,-si,co,sx,sy);for(let k=Math.min(2,la*boost*1.3);k>.02;k-=1){x.globalAlpha=Math.min(1,k);x.drawImage(cs,0,-hh,len,hh*2)}x.setTransform(1,0,0,1,0,0)}}
    const r=(l.r||0)*z*(l.cone?.12:1);if(r<.7||sx<-r||sx>w+r||sy<-r||sy>h+r)continue;const ls=lightSpr(l.c);for(let k=Math.min(2,la*boost);k>.02;k-=1){x.globalAlpha=Math.min(1,k);x.drawImage(ls,sx-r,sy-r,r*2,r*2)}}
   if(W.render&&W.render.bakeLM){try{W.render.bakeLM(x,w,h)}catch(e){}}

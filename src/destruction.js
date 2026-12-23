@@ -381,8 +381,12 @@ function ruinBuilding(c,b){const T=b.T,mh=b.rubH||1.5;c.fillStyle='rgba(30,26,22
  for(const r of b.rub||[]){const x=PX(r.x,r.h),y=PY(r.y,r.h);c.fillStyle=ch&&((r.x*7)|0)%3===0?'#2a2420':r.c;c.beginPath();for(let i=0;i<r.k;i++){const a=r.a+i/r.k*TAU,rr=r.r*(.7+((i*37+r.k)%5)*.08);c.lineTo(x+cos(a)*rr,y+sin(a)*rr)}c.closePath();c.fill();
   c.fillStyle='rgba(0,0,0,.22)';c.beginPath();c.moveTo(x+r.r*.6,y-r.r*.2);c.lineTo(x+r.r*.2,y+r.r*.7);c.lineTo(x+r.r*.8,y+r.r*.4);c.closePath();c.fill()}
  c.strokeStyle='rgba(120,80,60,.7)';c.lineWidth=.08;c.beginPath();for(let i=0;i<8;i++){const u=((b.seed*71+i*.29)%1),w2=((b.seed*37+i*.53)%1),x=b.x0+u*b.w,y=b.y0+w2*b.h;c.moveTo(PX(x,1),PY(y,1));c.lineTo(PX(x+.8,2.2),PY(y-.5,2.2))}c.stroke()}
-W.drawBuildings=function(c){const v=W.cam.view,L=DS.vis;L.length=0;CX=W.cam.x;CY=W.cam.y;K=W.PERS;const night=1-W.daylight();
- for(const b of W.buildings){if(b.x1>v.x0-30&&b.x0<v.x1+30&&b.y1>v.y0-30&&b.y0<v.y1+30){b._dc=(b.x-CX)*(b.x-CX)+(b.y-CY)*(b.y-CY);L.push(b)}}
+// (YTELSE-2) Utsnittsmargin: perspektivet skyver taket UTOVER fra kameraet (homoteti med faktor >1 om kameraet, som ligger inne i utsnittet),
+// så en bygning med grunnflaten helt utenfor utsnittet kan aldri synes. Før: 30 m margin → ~40 % av bygningene i fart ble tegnet utenfor bildet.
+// Marginen dekker AA/strek, risting (E.sx/E.sy/E.sr) og ruinrusk.
+W.viewMargin=function(m){const z=W.cam.z||1;return (m||0)+(Math.abs(E.sx||0)+Math.abs(E.sy||0))/z+Math.abs(E.sr||0)*Math.hypot(E.W,E.H)/2/z};
+W.drawBuildings=function(c){const v=W.cam.view,L=DS.vis;L.length=0;CX=W.cam.x;CY=W.cam.y;K=W.PERS;const night=1-W.daylight(),mg=DS.cull===false?30:W.viewMargin(1.5);
+ for(const b of W.buildings){const m=b.ruined||b.collapsing?mg+4:mg;if(b.x1>v.x0-m&&b.x0<v.x1+m&&b.y1>v.y0-m&&b.y0<v.y1+m){b._dc=(b.x-CX)*(b.x-CX)+(b.y-CY)*(b.y-CY);L.push(b)}}
  L.sort((a,b)=>b._dc-a._dc);
  for(const b of L){
   if(b.ruined&&!b.collapsing){ruinBuilding(c,b);continue}
