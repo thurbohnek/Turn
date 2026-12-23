@@ -238,7 +238,7 @@ function post2D(c,dt){const q=Q(),P=RS.post,cw=E.cv.width,ch=E.cv.height,night=S
   x2.globalCompositeOperation='lighter';x2.globalAlpha=.8;x2.drawImage(B3,0,0,B2.width,B2.height);
   // samle skalaene i B1 (én fullskjerms-blit): B1 = .45·B1 + .75·(B2+B3)
   x1.globalCompositeOperation='copy';x1.globalAlpha=.45;x1.drawImage(B1,0,0);x1.globalCompositeOperation='lighter';x1.globalAlpha=.75;x1.drawImage(B2,0,0,bw,bh);x1.globalAlpha=1;
-  const s=P.bloom*(q.bloom>=2?(.35+night*.12+SUN.warm*.1):(.55+night*.35));c.globalCompositeOperation='lighter';c.globalAlpha=Math.min(1,s);if(!RS.dbg.noblit){const fx=cw/bw,fy=ch/bh;BT.runs((sx,sy,sw,sh)=>c.drawImage(B1,sx,sy,sw,sh,sx*fx,sy*fy,sw*fx,sh*fy))}c.globalAlpha=1;RS.stats.bloomTiles=BT.full?-1:BT.n;
+  const s=P.bloom*(RS.bloomMul==null?1:RS.bloomMul)*(q.bloom>=2?(.35+night*.12+SUN.warm*.1):(.55+night*.35)); // bloomMul: race.js demper på pallen (FIKS-LØP)c.globalCompositeOperation='lighter';c.globalAlpha=Math.min(1,s);if(!RS.dbg.noblit){const fx=cw/bw,fy=ch/bh;BT.runs((sx,sy,sw,sh)=>c.drawImage(B1,sx,sy,sw,sh,sx*fx,sy*fy,sw*fx,sh*fy))}c.globalAlpha=1;RS.stats.bloomTiles=BT.full?-1:BT.n;
   RS.stats.bloom=(RS.stats.bloom||0)*.9+(performance.now()-t0)*.1}
  // --- fargegradering ---
  if(q.grade&&P.grade>0&&!glActive&&!RS.dbg.nograde){const g=P.grade;let col=null,a=0;
