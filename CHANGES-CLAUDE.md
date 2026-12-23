@@ -1,6 +1,7 @@
 # Endringslogg (Claude)
 
 ## 2026-12-23
+- Etter ønske fra Ørjan: striper i lufta av (vindlinjer, fartsrus, kjølvann/etterbilder, bakkestriper) og fartsuskarphet av (canvas og WebGL). Brytere: W.render.speedFx.{wind,rush,trail,ground}=1, W.render.post.blur=1.
 - Vindsuset fjernet etter ønske fra Ørjan (audio.js updWorld; W.windSfx=true slår det på igjen). Veibrus og Doppler-sus ved forbikjøring er beholdt.
 - Fiksrunde 3: sprintmål med 110–380 m utkjøring og myk nedbremsing (0 vrak etter mål, før 19/6 sprinter), stokket startfelt etter W.carPace og blandet B-felt, Bolt/startbalanse (seire 27 hurtigløp: Kaze 14, Bolt 10, spiller 3 – før Bolt 25/27), AI-utspinn/reset ~0,3 per løp (før 1,1–1,6), B-bilene kjørbare, egen bil større (leder: carPx 17) og lenger inn fra kanten, liggende framoverblikk ≥1,8 s, navnelapper av over 120 km/t, Ringveien med autovern/lykter/portaler/gangbroer/trær, S-kurver for rytme. Motor 4–5 dB over musikk og +6 dB 80→200 km/t, smell/knitring, girskift-brøl, nitro +15 dB bass; fartsrus også på lav, eksosrøyk, gnistregn ved landing, gatelys over bilene, nitroblink og trykkbølge; billigere nattlys. Headless fps stående auto: sentrum dag 59, kaia dag 58, storby natt 49, ring natt 52; liggende sentrum dag 53, storby natt 45.
 - Leder: utzoom-gulv i fart hevet (base*.24 → .34) – bilen større og færre tegneoperasjoner. Headless fps (auto/medium): sentrum dag 56/54, kaia 56/59, ringveien 59/59, storby natt 43/40.

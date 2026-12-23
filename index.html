@@ -4411,12 +4411,12 @@ function mk(w,h){const c=document.createElement('canvas');c.width=Math.max(1,w|0
    ===================================================================== */
 // dpr: tak på lerretsoppløsningen per kvalitet (programvare-raster og svake GPU-er er pikselbundne; HUD-tekst holdes skarp nok på 1,5)
 const QS={
- 'høy':  {dpr:2,sh:.5, small:1,bloom:2,blur:3,grade:2,flare:1,gl:1,win:1,ao:1},
+ 'høy':  {dpr:2,sh:.5, small:1,bloom:2,blur:0,grade:2,flare:1,gl:1,win:1,ao:1},
  medium: {dpr:1.5,direct:1,sh:.3,small:1,bloom:1,blur:0,grade:1,flare:1,gl:0,win:1,ao:1}, // direkte skygger: skalert skyggelag koster ~8 ms ved programvare-raster
  lav:    {dpr:1.25,direct:1,sh:.25,small:0,bloom:0,blur:0,grade:0,flare:0,gl:0,win:1,ao:0}};
 const ORDER=['lav','medium','høy'];
 let saved=null;try{saved=localStorage.getItem('sving_quality')}catch(e){}
-const RS={bloomBlit:null,_q:saved&&QS[saved]?saved:'høy',auto:!(saved&&QS[saved]),post:{bloom:1,grade:1,vignette:1,ca:1,blur:1},carShadows:true,drawRamps:false,
+const RS={bloomBlit:null,_q:saved&&QS[saved]?saved:'høy',auto:!(saved&&QS[saved]),post:{bloom:1,grade:1,vignette:1,ca:1,blur:0},carShadows:true,drawRamps:false,
  dbg:{},stats:{ft:16.7,shadow:0,post:0,win:0,casters:0,gl:false,glFail:''},
  _bb:0,_bbT:0,_sl:0,_slT:0,_ceil:2,_slowT:0,_fastT:0,_last:0};
 Object.defineProperty(RS,'quality',{get(){return RS._q},set(q){RS.setQuality(q)},enumerable:true});
@@ -4738,7 +4738,7 @@ function postGL(c){if(!GL)return false;const t0=performance.now(),gl=GL.gl,cw=E.
 // FIKS3-FX: auto lander på 'lav' i stående modus (QA-3 P2-G) → lav får samme mengde streker og vindlinjer som medium (de koster 0,2–0,5 ms),
 // og alle nivåer får «fartsrus» (ru): få, store streker + mørke kantbånd langs fartsretningen, tegnet 1:1 (se drawSpeedRush)
 const SPQ={'høy':{g:80,w:30,tr:8,heat:3,ghost:2,ru:14},medium:{g:60,w:22,tr:6,heat:2,ghost:2,ru:12},lav:{g:60,w:22,tr:4,heat:1,ghost:1,ru:9}};
-const GP=[],WL=[];const SPV={k:0,kh:0,nit:0,li:-1,sp:0,ux:1,uy:0,vib:0,t:0,cin:0};RS.speedFx={on:true,ground:1,wind:1,trail:1,heat:1,vib:1,edge:1,rush:1,goose:1};
+const GP=[],WL=[];const SPV={k:0,kh:0,nit:0,li:-1,sp:0,ux:1,uy:0,vib:0,t:0,cin:0};RS.speedFx={on:true,ground:0,wind:0,trail:0,heat:1,vib:1,edge:1,rush:0,goose:1}; // Ørjan 23.12: striper i lufta (vind, fartsrus, kjølvann, bakkestriper) av – slå på med 1
 const R=Math.random;
 function spdQ(){return SPQ[RS._q]||SPQ.medium}
 function nearLine(L,x,y){const n=L.length;let li=SPV.li,bd=1e9;if(li>=0&&li<n){for(let d=-10;d<=10;d++){const i=(li+d+n)%n,p=L[i],q=(p.x-x)*(p.x-x)+(p.y-y)*(p.y-y);if(q<bd){bd=q;SPV._b=i}}if(bd<400){SPV.li=SPV._b;return SPV.li}}
