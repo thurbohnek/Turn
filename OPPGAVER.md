@@ -3,7 +3,7 @@
 Swarm-arbeid etter SPEC-RACE.md. Lederen (Claude) oppdaterer lista og følger opp agentene.
 Statusmerker: ✅ ferdig · 🔧 pågår · ⏳ venter · ❌ blokkert. Detaljer per agent: `notes/status-<agent>.md`, API-avtaler: `notes/race-api.md`.
 
-Sist oppdatert: 23.12.2026 05:45 (fiksrunde ferdig)
+Sist oppdatert: 23.12.2026 06:30
 
 ## 0. Grunnlag (leder)
 - ✅ Hente tilbake Sving-koden fra den publiserte artefakten
@@ -55,6 +55,7 @@ Sist oppdatert: 23.12.2026 05:45 (fiksrunde ferdig)
 - ✅ Uavhengig kritisk spilltest (QA) – se notes/qa-rapport.md (5 × P1, ~10 × P2)
 - ✅ Fiksrunde: FIKS-LØP, FIKS-BIL, FIKS-LYD – alle P1 og P2 fra QA rettet, «mer fart» (×1,4 toppfart), Elvekaia
 - ✅ fps målt 05:41 (ledig maskin): dag og natt ~60 fps på medium og lav
-- ⏳ Ny QA-runde etter fiksene
+- ✅ QA-2 (notes/qa2-rapport.md): de fleste P1/P2 rettet; nye: nitro stammer, Bolt vinner alt, farten syns ikke, banene holder farten nede
+- 🔧 Fiksrunde 2 (fartsfølelse): FIKS2-BIL, FIKS2-LØP, FIKS2-FX/LYD
 - ⏳ Publisere spillbar versjon (artefakt og/eller GitHub Pages)
 - ⏳ Logg i CHANGES-CLAUDE.md
