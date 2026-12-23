@@ -1,0 +1,50 @@
+# Oppgaveliste – Sving: gatekamp
+
+Swarm-arbeid etter SPEC-RACE.md. Lederen (Claude) oppdaterer lista og følger opp agentene.
+Statusmerker: ✅ ferdig · 🔧 pågår · ⏳ venter · ❌ blokkert. Detaljer per agent: `notes/status-<agent>.md`, API-avtaler: `notes/race-api.md`.
+
+Sist oppdatert: 23.12.2026 01:25
+
+## 0. Grunnlag (leder)
+- ✅ Hente tilbake Sving-koden fra den publiserte artefakten
+- ✅ Opprette repo-struktur (`src/`, `build.py`, `tools/test.py`, CLAUDE.md, SPEC-RACE.md)
+- ✅ Lisens (alle rettigheter forbeholdt, Studio.grane)
+- 🔧 Følge opp agentene og committe mellomstand når et helbygg går uten konsollfeil
+
+## 1. BIL – `src/vehicles.js`, `src/racers.js`
+- ✅ Racingfysikk: nitro, slipstrøm, turbo, gir/turtall, drift, avtrekk
+- ✅ Hopp og ramper (`veh.z`/`vz`, landing)
+- ✅ Bilutvalg `W.CARS` (8 fiktive biler) og oppgraderinger nivå 0–3
+- ✅ AI-førere: ideallinje, fartsprofil, nitro, forbikjøring, near_miss/overtake
+- ✅ Sperringer, kjegler, ramper som rekvisitter
+- 🔧 AI-rundetest med 7–8 biler, skjermbilder og fps
+- ⏳ Rapport (`notes/bil-rapport.md`)
+
+## 2. LYD – `src/audio.js`
+- ✅ Motorsyntese for 6 motortyper (v8, i4turbo, boxer, v12, diesel, rotary)
+- ✅ Turbo, blow-off, eksossmell, begrenser og nitro
+- ✅ Krasj per materiale, dekk, vind og grus
+- ✅ Prosedyrisk musikk (6 temaer) og buss-miks med limiter
+- 🔧 Helbygg-test sammen med race.js
+- ⏳ Lyttebenk `out/lydbenk.html`
+- ⏳ Rapport (`notes/lyd-rapport.md`)
+
+## 3. GRAFIKK – `src/fx.js`, `src/render.js`
+- ✅ Sol (`W.sun`) og skyggelag fra bygninger, biler, trær og rekvisitter
+- ✅ Bloom, lens flare, WebGL-etterbehandling (fargegradering, CA, fartsuskarphet) med automatisk kvalitet
+- ✅ Effekter: dekkrøyk, nitroflammer, eksossmell, fyrverkeri, konfetti, fartslinjer, grus, kjegler
+- 🔧 Finpuss av utseende (dag, skumring, natt) og integrasjon med BIL (`veh.z`, `nitroOn`, bilskygger)
+- ⏳ Rapport (`notes/grafikk-rapport.md`)
+
+## 4. LØP – `src/core.js`, `src/race.js`
+- ✅ 8 baner på bykartet, løpslogikk, karriere, garasje, menyer, HUD og pall (første versjon)
+- ✅ Kameraregissør `W.camDirector`, nitro-input og løpskontroller
+- 🔧 Bygg og test i headless (menyflyt, fullførte løp, lagring)
+- ⏳ Rapport (`notes/lop-rapport.md`)
+
+## 5. Integrasjon og kvalitet (leder)
+- ⏳ Helbygg `python3 build.py` uten konsollfeil og med ≥55 fps (8 biler)
+- ⏳ Uavhengig kritisk spilltest (egen QA-agent): følelse, lyd, kamera, mobilkontroller
+- ⏳ Rette funnene fra spilltesten
+- ⏳ Publisere spillbar versjon (artefakt og/eller GitHub Pages)
+- ⏳ Logg i CHANGES-CLAUDE.md

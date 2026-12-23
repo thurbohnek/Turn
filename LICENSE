@@ -1,0 +1,24 @@
+Copyright (c) 2026 Studio.grane (Ørjan Grane). Alle rettigheter forbeholdt.
+
+Denne programvaren, inkludert kildekode, grafikk, lyd og annet innhold i dette
+repoet («Sving: gatekamp» / «Turn»), er eid av Studio.grane og er beskyttet av
+opphavsrett. Det gis ingen lisens til å kopiere, endre, distribuere, publisere,
+underlisensiere eller selge programvaren eller deler av den, helt eller delvis,
+uten skriftlig tillatelse fra rettighetshaveren.
+
+At repoet er offentlig tilgjengelig, gir ingen rett til bruk utover å se på
+koden i nettleseren på GitHub.
+
+Tredjepartskomponenter beholder sine egne lisenser:
+- Planck.js (node_modules/planck, innbakt i bygget) – MIT-lisens,
+  Copyright (c) Erin Catto og Ali Shakiba.
+
+------------------------------------------------------------------------------
+
+Copyright (c) 2026 Studio.grane (Ørjan Grane). All rights reserved.
+
+This software, including source code, graphics, audio and other content in this
+repository, is the property of Studio.grane and is protected by copyright. No
+license is granted to copy, modify, distribute, publish, sublicense or sell the
+software or any part of it without prior written permission from the copyright
+holder. Third-party components retain their own licenses (Planck.js: MIT).
