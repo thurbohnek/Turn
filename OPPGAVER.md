@@ -3,7 +3,7 @@
 Swarm-arbeid etter SPEC-RACE.md. Lederen (Claude) oppdaterer lista og følger opp agentene.
 Statusmerker: ✅ ferdig · 🔧 pågår · ⏳ venter · ❌ blokkert. Detaljer per agent: `notes/status-<agent>.md`, API-avtaler: `notes/race-api.md`.
 
-Sist oppdatert: 23.12.2026 01:25
+Sist oppdatert: 23.12.2026 01:45
 
 ## 0. Grunnlag (leder)
 - ✅ Hente tilbake Sving-koden fra den publiserte artefakten
@@ -20,14 +20,15 @@ Sist oppdatert: 23.12.2026 01:25
 - 🔧 AI-rundetest med 7–8 biler, skjermbilder og fps
 - ⏳ Rapport (`notes/bil-rapport.md`)
 
-## 2. LYD – `src/audio.js`
+## 2. LYD – `src/audio.js` ✅
 - ✅ Motorsyntese for 6 motortyper (v8, i4turbo, boxer, v12, diesel, rotary)
 - ✅ Turbo, blow-off, eksossmell, begrenser og nitro
 - ✅ Krasj per materiale, dekk, vind og grus
 - ✅ Prosedyrisk musikk (6 temaer) og buss-miks med limiter
-- 🔧 Helbygg-test sammen med race.js
-- ⏳ Lyttebenk `out/lydbenk.html`
-- ⏳ Rapport (`notes/lyd-rapport.md`)
+- ✅ Helbygg-test sammen med race.js (0,2 ms/bilde median, ingen klipping)
+- ✅ Lyttebenk (`python3 tools/build_lydbenk.py` → `out/lydbenk.html`)
+- ✅ Rapport (`notes/lyd-rapport.md`)
+- ⏳ Finjustering på gehør (lederen/Ørjan) · lydkvalitet koblet til `W.render.quality`
 
 ## 3. GRAFIKK – `src/fx.js`, `src/render.js`
 - ✅ Sol (`W.sun`) og skyggelag fra bygninger, biler, trær og rekvisitter
