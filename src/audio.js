@@ -298,7 +298,8 @@ function updWorld(S,w,d,dt){const t=S.ac.currentTime,T=(p,x,tc)=>p.setTargetAtTi
  T(w.roG.gain,(1-air)*Math.pow(cl(v/55,0,1.4),1.3)*.32,.08);T(w.roLp.frequency,Math.min(2200,250+v*24),.1); // FIKS2-FX: veibrus stiger tydelig med farten
  // raskere biler (FIKS-BIL ×1,42): vinden stiger jevnt helt til ~100 m/s uten å klippe
  // FIKS2-FX: vindsuset kommer tidligere og stiger bratt over ~100 km/t (≈ −14 dB ved 100, −8 dB ved 160, −5 dB ved 210 km/t relativt)
- const wi=Math.min(1.5,Math.pow(v/60,1.7)+air*.15);T(w.wiG.gain,.5*wi,.1);T(w.wiLg.gain,.14*wi,.2);T(w.wiBp.frequency,Math.min(3200,300+v*24),.15);T(w.wiHg.gain,.09*wi*wi,.1)}
+ // Ørjan 23.12: vindsuset fjernet (W.windSfx=true slår det på igjen)
+ const wi=W.windSfx?Math.min(1.5,Math.pow(v/60,1.7)+air*.15):0;T(w.wiG.gain,.5*wi,.1);T(w.wiLg.gain,.14*wi,.2);T(w.wiBp.frequency,Math.min(3200,300+v*24),.15);T(w.wiHg.gain,.09*wi*wi,.1)}
 const tireReq=[],scrReq=[];let tireN=0,scrN=0;for(let i=0;i<8;i++){tireReq.push({x:0,y:0,v:0,w:0});scrReq.push({x:0,y:0,v:0,w:0})}
 function pushReq(L,n,x,y,v){const cam=W.cam||{x:0,y:0},d2=(x-cam.x)*(x-cam.x)+(y-cam.y)*(y-cam.y);if(d2>9000)return n;const w=v/(1+d2/400);
  if(n<8){const r=L[n++];r.x=x;r.y=y;r.v=v;r.w=w}else{let mi=0;for(let i=1;i<8;i++)if(L[i].w<L[mi].w)mi=i;if(L[mi].w<w){const r=L[mi];r.x=x;r.y=y;r.v=v;r.w=w}}return n}
