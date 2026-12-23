@@ -7,3 +7,4 @@
 - Neste: AI-rundetest med 7–8 biler, skjermbilder, fps.
 - 02:20 AI: ideallinje nå med minimum-krumning (ut–inn–ut), Stanley-styring, kjøring på rekke i krappe svinger, sidevis avstand, rygging/gjenoppstart, auto-reset i elva. Testbane 1130 m: beste runder ~56–62 s (Bolt/Spire/Trofast). Bakhjulstrekkerne (Falk, Nordlys, Sabel …) er fortsatt for trege/krasjer – jobber med det nå.
 - LYD-ønske innfridd: `veh.surface` ('asfalt'|'gress'|'grus'|'vann') og `veh.surfaceGrip`.
+- FERDIG: AI fullfører alle 7 baner i race.js (2 runder, 8 biler), bremsehjelp for pek-og-kjør, skyggekastere for sperringer, sikkerhetsnett for biler med hp 0, API-seksjon oppdatert, rapport i notes/bil-rapport.md.
