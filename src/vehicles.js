@@ -169,8 +169,13 @@ function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip
   const top=gearTop(S,g);rpm01=clamp(avx/top,0,1.06);
   if(v.wheelspin>.05||air)rpm01+=(1-rpm01)*Math.max(v.wheelspin*.85,air?driveIn*.7:0);
   if(g===1)rpm01=Math.max(rpm01,.14+.5*driveIn*(1-rpm01));
-  const vcap=S.vmax*(nit?(S.nitroV||1.16):1.02);
-  if(vx<vcap){const Fp=pw/Math.max(avx,S.vlo)*(.82+.3*Math.sin(Math.PI*clamp(rpm01,0,1))),Fcap=m*GR*(S.tq||3)*gearTop(S,1)/top;Fd=driveIn*Math.min(Fp,Fcap)}
+  const vcap=S.vmax*(nit?(S.nitroV||1.16):1.02)*(1+.08*clamp(v.draft||0,0,1));
+  if(vx<vcap){const Fp=pw/Math.max(avx,S.vlo)*(.82+.3*Math.sin(Math.PI*clamp(rpm01,0,1))),Fcap=m*GR*(S.tq||3)*gearTop(S,1)/top*(S.race?pw/S.P:1);Fd=driveIn*Math.min(Fp,Fcap)
+   // FIKS2: momenttaket skaleres med det samme som effekten (nitro, turbotrykk, gummistrikk, skade) – før ga nitro nesten ingenting fordi momenttaket alltid bandt
+   // slipstrøm og nitro gir et direkte, tydelig dytt (arkade) i tillegg – dekkgrepet begrenser ikke det
+   if(S.race&&!air&&vx>0){let Fx=0;if(v.draft>.05&&driveIn>.3&&avx>12)Fx+=m*(W.draftPush!=null?W.draftPush:1.8)*v.draft*driveIn;
+    if(nit&&driveIn>.3)Fx+=m*(W.nitroPush!=null?W.nitroPush:2.6)*driveIn*clamp(avx/8,0,1);
+    if(Fx>0){tmpF.x=c*Fx;tmpF.y=s*Fx;B.applyForceToCenter(tmpF,false)}}}
   else if(S.race)rpm01=Math.min(rpm01,1)+Math.sin(W.t*70)*.02;
   if(v.shiftT>0){v.shiftT-=DT;Fd*=.2}}
  else{rpm01=clamp(abs(vx)/9,0,1)*.8+.12;Fd=driveIn*Math.min(pw/S.vlo,m*GR*.5)*Math.max(0,1-abs(vx)/9)}
@@ -188,7 +193,7 @@ function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip
  if(sp>.1){const k=S.kDrag*(1+(v.zone.f>.5?.3:0))*(1-.45*clamp(v.draft||0,0,1))*sp+(air?0:v.surfDrag*m*.9);tmpF.x=-lv.x*k;tmpF.y=-lv.y*k;B.applyForceToCenter(tmpF,false)}
  if(air){v.slipMax=0;v.slip=0;v.wheelspin=Math.max(0,v.wheelspin-DT*2);for(let i=0;i<4;i++)v.wslip[i]=0;B.setAngularVelocity(w*.995);return}
  // hjul
- const mS=m/4,tr2=S.track/2,rain=W.weather?Math.max(W.weather.rain||0,(W.weather.wet||0)*.7):0,muBase=S.mu*v.surfMu*(1-.22*rain);
+ const mS=m/4,tr2=S.track/2,rain=W.weather?Math.max(W.weather.rain||0,(W.weather.wet||0)*.7):0,muBase=S.mu*v.surfMu*(1-.22*rain)*(v.gripMul||1);
  const dTot=abs(Fd)>0?Fd:0,dF=dTot*S.drive[0]/2,dR=dTot*S.drive[1]/2;
  const brakeMax=brakeIn*m*GR*S.mu*S.brake*1.1;
  const longT=m*v.ax*S.h/S.wb/2,latT=m*v.ay*S.h/S.track/2,dfz=(S.df||0)*sp*sp/4;
@@ -213,12 +218,13 @@ function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip
    if(vs>.3){const f=Fmax*(v.wrecked&&!off?.42:(S.hbMu||.78))/vs;Fx=-u*f;Fy=-q*f;slip=Math.min(1,vs/5)}
    else{Fx=clamp(-u*mS/DT*.5,-Fmax,Fmax);Fy=clamp(-q*mS/DT*.5,-Fmax,Fmax)}}
   else{let Fl=front?dF:dR;
-   if(tcs&&abs(Fl)>Fmax*.94)Fl=sgn(Fl)*Fmax*.94;
-   if(brakeMax>0){let fb=brakeMax*(front?.62:.38)/2;fb=Math.min(fb,Fmax*.97);Fl+=-sgn(u)*Math.min(fb,abs(u)*mS/DT)}
-   const rr=S.rr*Fz*v.surfRR*(flat?5:1);Fl+=-sgn(u)*Math.min(rr,abs(u)*mS/DT);
    const ua=Math.max(abs(u),1.2),al=Math.atan2(q,ua);
    let Fy0=-sgn(al)*Fmax*Math.sin((front?1.3:Cr)*Math.atan(Bk*abs(al)));
    const kill=abs(q)*mS/DT*.55;if(abs(Fy0)>kill)Fy0=sgn(Fy0)*kill;
+   // antispinn (FIKS2): holder igjen drivkraften så dekket beholder sidegrepet det trenger (friksjonssirkelen) – med mer moment spant bakhjulsbilene ellers ut av svingene
+   if(tcs){const cap=Math.max(Fmax*.3,Math.sqrt(Math.max(0,Fmax*Fmax-Fy0*Fy0*.92))*.94);if(abs(Fl)>cap)Fl=sgn(Fl)*cap}
+   if(brakeMax>0){let fb=brakeMax*(front?.62:.38)/2;fb=Math.min(fb,Fmax*.97);Fl+=-sgn(u)*Math.min(fb,abs(u)*mS/DT)}
+   const rr=S.rr*Fz*v.surfRR*(flat?5:1);Fl+=-sgn(u)*Math.min(rr,abs(u)*mS/DT);
    if(abs(Fl)>Fmax){const ex=clamp(abs(Fl)/Fmax-1,0,1.5)/1.5;Fl=sgn(Fl)*Fmax*(.9-.12*ex);Fy0*=S.race?(.66-.3*ex):.45;slip=Math.min(1,.45+ex*.5+abs(u)*.01);if(!front)spin=Math.max(spin,.35+ex*.65)}
    else{const rem=Math.sqrt(Fmax*Fmax-Fl*Fl);if(abs(Fy0)>rem)Fy0=sgn(Fy0)*rem}
    Fx=Fl;Fy=Fy0;const aa=abs(al);if(aa>.16)slip=Math.max(slip,Math.min(1,(aa-.16)*2.2)*Math.min(1,abs(u)/7))}
@@ -239,8 +245,10 @@ function physVeh(v){const B=v.body;if(!B)return;if(v.inWater){v.slipMax=0;v.slip
    // fartshold: drivkraft langs fartsretningen så sladden ikke dør (arkade)
    const push=(DTn.push!=null?DTn.push:4.2)*(1-.6*S.drive[1])*m*thr*v.driftK*clamp(ab/.25,0,1)*clamp(1-sp/(S.vmax*.7),0,1);if(push>0){tmpF.x=lv.x/sp*push;tmpF.y=lv.y/sp*push;B.applyForceToCenter(tmpF,false)}}}
  else{v._pva=null;v.driftAng=(v.driftAng||0)*.8}
- if(isPl&&!v.wrecked&&As.stabilitet!==false&&!dm){if(hand)v.handT=0;else v.handT=(v.handT||0)+DT;
-  if(v.handT>.8&&sp>4&&v.gear>0){let wt=vx*Math.tan(v.delta)/S.wb;const wl=S.mu*GR/sp*1.05;wt=clamp(wt,-wl,wl);const ex=w-wt,th=.22+(S.race?(S.drift||0)*.9*thr:0);if(abs(ex)>th){B.applyTorque(-sgn(ex)*Math.min(abs(ex)-th,1.5)*B.getInertia()*(S.race?5.5:7),false)}}}
+ // FIKS2: AI-racere får samme stabilitetshjelp (bakhjulsbilene spant ellers ut i de store motorveisvingene); driftkongen får litt mer slark
+ const aiSt=v.driver==='ai'&&S.race&&v.aiStab!==false;
+ if((isPl&&As.stabilitet!==false||aiSt)&&!v.wrecked&&!dm){if(hand)v.handT=0;else v.handT=(v.handT||0)+DT;
+  if(v.handT>.8&&sp>4&&v.gear>0){let wt=vx*Math.tan(v.delta)/S.wb;const wl=S.mu*GR/sp*1.05;wt=clamp(wt,-wl,wl);const ex=w-wt,th=aiSt?.16+(v.racer&&v.racer.ST&&v.racer.ST.drift?(S.drift||0)*.5*thr:0):.22+(S.race?(S.drift||0)*.9*thr:0);if(abs(ex)>th){B.applyTorque(-sgn(ex)*Math.min(abs(ex)-th,1.5)*B.getInertia()*(S.race?5.5:7),false)}}}
 }
 
 /* ---------------- skade ---------------- */
@@ -316,7 +324,7 @@ function matOf(e){if(!e)return 'betong';const k=e.kind;
  if(k==='rail'||k==='railblk')return 'gjerde';
  if(k==='rubble')return 'betong';
  if(k==='person'||k==='animal')return 'soft';
- return MATNO[e.mat]||'metal'}
+ return MATNO[e.mat]||'betong'}
 VK.matOf=matOf;
 
 function onContact(info){if(info.sensor)return;const A=info.a,B=info.b;const va=A&&A.kind==='car'?A:null,vb=B&&B.kind==='car'?B:null;
@@ -781,6 +789,8 @@ function surfUpdate(v){let mu=1,rr=1,drag=0;const x=v.x,y=v.y,k=W.blockAt(x,y);
   for(const d of VK.deco){if(d.type==='aker'){if(x>d.x&&x<d.x+d.w&&y>d.y&&y<d.y+d.h){mu=.58;rr=8}}
    else if(d.type==='dam'){if(hyp(x-d.x,y-d.y)<d.r){mu=.35;rr=6;drag=1.6;if(v.speed()>3&&Math.random()<.5)W.fx.water(x,y,0,-1,2)}}
    else if(d.type==='malmhaug'||d.type==='skrap'){if(abs(x-d.x)<d.w/2&&abs(y-d.y)<d.h/2){mu=.8;rr=d.type==='malmhaug'?9:6}}}}
+ // FIKS2: gress utenfor byen og utenfor Ringveien/banen (W.offRoad fra core.js) – ingen fullt grep når man kutter motorveisvingene
+ else if(W.offRoad){if(!((v._orN=(v._orN||0)+1)%3)||v._or==null){try{v._or=!!W.offRoad(x,y)}catch(e){v._or=false}}if(v._or){mu=.72;rr=4.5}}
  let bump=0;if(W.groundHooks&&W.groundHooks.length){for(const h of W.groundHooks){const g=h(x,y);if(g==='krater'){mu*=.8;rr=Math.max(rr,5);bump=.8;break}if(g==='ruin'){mu=Math.min(mu,.6);rr=Math.max(rr,13);drag=Math.max(drag,.4);bump=1.3;break}}}
  v.surfMu=mu;v.surfRR=rr;v.surfDrag=drag;v.surfBump=bump;v.surfaceGrip=mu;v.surface=drag>1?'vann':bump>0||rr>=6?'grus':mu<.75?'gress':'asfalt'}
 

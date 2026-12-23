@@ -36,7 +36,7 @@ label{display:flex;align-items:center;gap:8px;margin:6px 0;color:var(--m)}label 
  </div>
  <div class="card"><h2>Krasj og smell</h2><div class="row" id="crash"></div></div>
  <div class="card"><h2>Løpet</h2>
-  <div class="row"><button id="cd" class="big">3 · 2 · 1 · KJØR!</button><button id="cheer">Publikum jubler</button><button id="fw">Fyrverkeri</button><button id="whoosh">Nesten-kollisjon</button><button id="nitroH">Nitro-tenning</button><button id="perf">Perfekt start</button><button id="wave">Publikumsbølge</button><button id="fan">Pall-fanfare</button></div>
+  <div class="row"><button id="cd" class="big">3 · 2 · 1 · KJØR!</button><button id="cheer">Publikum jubler</button><button id="fw">Fyrverkeri</button><button id="whoosh">Nesten-kollisjon</button><button id="passr">Forbikjøring (Doppler)</button><button id="nitroH">Nitro-tenning</button><button id="perf">Perfekt start</button><button id="wave">Publikumsbølge</button><button id="fan">Pall-fanfare</button></div>
   <div class="row"><button data-s="lap">Runde</button><button data-s="lastlap">Siste runde</button><button data-s="overtake">Forbikjøring</button><button data-s="win">Seier</button><button data-s="lose">Bak i feltet</button></div>
   <label><span>Publikum</span><input id="crowd" type="range" min="0" max="1" step="0.01" value="0"><output id="crowdO"></output></label>
   <label><span>Mellom bygg</span><input id="room" type="range" min="0" max="1" step="0.01" value="0"><output id="roomO"></output></label>
@@ -94,7 +94,7 @@ $('pass').onclick=()=>{passCar={x:-140,y:5,vx:55,vy:0,rpm:.85,throttle:1,gear:5,
  ['Smell i eksosen',()=>W.sfx.play('backfire',0,0)],['Eksplosjon',()=>W.sfx.explosion(15,0,2)],['Vrak',()=>W.event('wrecked',4,0,20,{veh:{x:4,y:0}})]].forEach(([n,f])=>{const b=document.createElement('button');b.textContent=n;b.onclick=f;$('crash').appendChild(b)});
 // løp
 $('cd').onclick=()=>{[3,2,1].forEach((n,i)=>setTimeout(()=>W.sfx.countdown(n),i*1000));setTimeout(()=>W.sfx.countdown(0),3000)};
-$('cheer').onclick=()=>W.sfx.cheer(1,0,-20);$('fw').onclick=()=>W.sfx.fireworks(0,-30,5);$('whoosh').onclick=()=>W.sfx.whoosh(3,0,1.1);$('nitroH').onclick=()=>W.sfx.play('nitro',0,0);$('perf').onclick=()=>W.sfx.perfectStart();$('wave').onclick=()=>W.sfx.wave(1.2);$('fan').onclick=()=>W.sfx.fanfare();
+$('cheer').onclick=()=>W.sfx.cheer(1,0,-20);$('fw').onclick=()=>W.sfx.fireworks(0,-30,5);$('whoosh').onclick=()=>W.sfx.whoosh(3,0,1.1);$('passr').onclick=()=>W.sfx.pass&&W.sfx.pass(4,0,30);$('nitroH').onclick=()=>W.sfx.play('nitro',0,0);$('perf').onclick=()=>W.sfx.perfectStart();$('wave').onclick=()=>W.sfx.wave(1.2);$('fan').onclick=()=>W.sfx.fanfare();
 document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>W.sfx.sting(b.dataset.s));
 // musikk
 [['meny','Meny'],['garasje','Garasje'],['løp','Løp'],['natt','Nattløp'],['drift','Drift'],['pall','Pallen']].forEach(([k,n])=>{const b=document.createElement('button');b.textContent=n;b.dataset.m=k;b.onclick=()=>{W.sfx.music.play(k);W.sfx.music.setIntensity(+$('int').value);document.querySelectorAll('#themes button').forEach(x=>x.classList.toggle('on',x.dataset.m===k))};$('themes').appendChild(b)});

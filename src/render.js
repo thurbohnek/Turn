@@ -227,7 +227,7 @@ function post2D(c,dt){const q=Q(),P=RS.post,cw=E.cv.width,ch=E.cv.height,night=S
  const sk=speedK()*P.blur;RS.stats.speedK=sk;
  if(q.blur&&sk>.04&&!glActive){const sw=cw>>1,sh=ch>>1;SB=ensure(SB,sw,sh);const x=SB.getContext('2d');x.globalCompositeOperation='copy';x.globalAlpha=1;x.drawImage(E.cv,0,0,sw,sh);
   x.globalCompositeOperation='destination-in';const g=x.createRadialGradient(sw/2,sh/2,Math.min(sw,sh)*.18,sw/2,sh/2,Math.hypot(sw,sh)*.55);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,1)');x.fillStyle=g;x.fillRect(0,0,sw,sh);
-  const fx=cw/2,fy=ch/2;for(let i=1;i<=q.blur;i++){const s=1+.018*i*sk;c.globalAlpha=Math.min(.5,.34*sk)/Math.sqrt(i);c.drawImage(SB,fx-cw*s/2,fy-ch*s/2,cw*s,ch*s)}c.globalAlpha=1}
+  const pv=W.player.veh,cs=pv?carScr(pv):null,fx=cs?cl(cs.x,0,E.W)*E.dpr:cw/2,fy=cs?cl(cs.y,0,E.H)*E.dpr:ch/2;for(let i=1;i<=q.blur;i++){const s=1+.018*i*sk;c.globalAlpha=Math.min(.5,.34*sk)/Math.sqrt(i);c.drawImage(SB,fx-cw*s/2,fy-ch*s/2,cw*s,ch*s)}c.globalAlpha=1}
  // --- bloom: nedskalering, x^4 (myk terskel), tre skalaer, additivt ---
  if(q.bloom&&P.bloom>0&&!RS.dbg.nobloom){const t0=performance.now(),bw=Math.max(8,(E.W*.25)|0),bh=Math.max(8,(E.H*.25)|0);B1=ensure(B1,bw,bh);B2=ensure(B2,bw>>1,bh>>1);B3=ensure(B3,bw>>2,bh>>2);
   const x1=B1.getContext('2d');x1.setTransform(1,0,0,1,0,0);x1.globalAlpha=1;x1.imageSmoothingEnabled=true;BT.reset(bw,bh);
@@ -250,7 +250,7 @@ function post2D(c,dt){const q=Q(),P=RS.post,cw=E.cv.width,ch=E.cv.height,night=S
  // --- vignett (ekstra: natt og nitro får fargede kanter) ---
  if(P.vignette>0){const v=W.player.veh,nit=v&&v.nitroOn?1:0,k=(night*.45+SUN.warm*.15)*P.vignette,key=(cw|0)+'x'+(ch|0);if(!VG||vgKey!==key){vgKey=key;VG=mk(256,256);const x=VG.getContext('2d'),g=x.createRadialGradient(128,128,70,128,128,182);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(.7,'rgba(0,0,0,.35)');g.addColorStop(1,'rgba(0,0,0,1)');x.fillStyle=g;x.fillRect(0,0,256,256)}
   if(k>.03&&(q.grade>=2||SUN.amb[0]>250&&SUN.amb[2]>250)){c.globalCompositeOperation='source-over';c.globalAlpha=Math.min(1,k);fullVig(c,VG,0,cw,ch)}
-  const nk=(RS._nitV=E.damp(RS._nitV||0,nit,6,dt||.016));if(nk>.02){c.globalCompositeOperation='lighter';c.globalAlpha=nk*.5;fullVig(c,tinted(VG,'#2a6dff'),1,cw,ch)}}
+  /* nitro-kantene tegnes nå av drawNitroEdges (FIKS2-FX) */}
  c.restore()}
 
 /* =====================================================================
@@ -258,8 +258,9 @@ function post2D(c,dt){const q=Q(),P=RS.post,cw=E.cv.width,ch=E.cv.height,night=S
    ===================================================================== */
 let GL=null,glActive=false,glTried=false;
 const VS='attribute vec2 p;varying vec2 uv;void main(){uv=p*.5+.5;gl_Position=vec4(p,0.,1.);}';
-const FS=`precision mediump float;varying vec2 uv;uniform sampler2D t;uniform float ca,blur,sat,con;uniform vec3 lift,gain;uniform vec2 res;
-void main(){vec2 d=uv-.5;float r=length(d);vec2 dir=d*(1.0/max(r,1e-4));
+const FS=`precision mediump float;varying vec2 uv;uniform sampler2D t;uniform float ca,blur,sat,con;uniform vec3 lift,gain;uniform vec2 res,cen;uniform vec4 h0,h1,h2;uniform float tm;
+vec2 heat(vec4 h,vec2 p){if(h.w<=0.)return vec2(0.);vec2 q=(p-h.xy)*vec2(1.,res.y/res.x);float f=1.-smoothstep(0.,h.z,length(q));return f*f*h.w*vec2(sin(p.y*res.y*.16+tm*31.),cos(p.x*res.x*.13+tm*27.))*.0035;}
+void main(){vec2 uv0=uv;vec2 uv=uv0+heat(h0,uv0)+heat(h1,uv0)+heat(h2,uv0);vec2 d=uv-cen;float r=length(d);vec2 dir=d*(1.0/max(r,1e-4));
  float m=smoothstep(.12,.62,r);float bl=blur*m;vec3 col=vec3(0.);
  for(int i=0;i<6;i++){float f=float(i)/5.0;vec2 o=d*(bl*.06*f);float ab=ca*r*r*.012;
   col.r+=texture2D(t,uv-o+dir*ab).r;col.g+=texture2D(t,uv-o).g;col.b+=texture2D(t,uv-o-dir*ab).b;}
@@ -276,7 +277,7 @@ function glInit(){glTried=true;try{if(PROBE.soft&&!RS.forceGL)throw new Error('p
  const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
  const tx=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tx);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
- const U={};for(const n of['t','ca','blur','sat','con','lift','gain','res'])U[n]=gl.getUniformLocation(pr,n);
+ const U={};for(const n of['t','ca','blur','sat','con','lift','gain','res','cen','h0','h1','h2','tm'])U[n]=gl.getUniformLocation(pr,n);
  cv.addEventListener('webglcontextlost',e=>{e.preventDefault();GL=null;glActive=false;RS.stats.glFail='tapt'});
  GL={cv,gl,U,tx,ms:0};RS.stats.gl=true}catch(e){GL=null;RS.stats.gl=false;RS.stats.glFail=String(e&&e.message||e)}}
 const GRADE={lift:[0,0,0],gain:[1,1,1]};
@@ -291,21 +292,150 @@ function postGL(c){if(!GL)return false;const t0=performance.now(),gl=GL.gl,cw=E.
  try{if(GL.cv.width!==cw||GL.cv.height!==ch){GL.cv.width=cw;GL.cv.height=ch}gl.viewport(0,0,cw,ch);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,E.cv);
   const sk=speedK()*RS.post.blur,g=gradeFor(),U=GL.U;gl.uniform1i(U.t,0);gl.uniform1f(U.ca,(.35+sk*1.6)*RS.post.ca);gl.uniform1f(U.blur,sk);gl.uniform1f(U.sat,g.sat);gl.uniform1f(U.con,g.con);
-  gl.uniform3fv(U.lift,GRADE.lift);gl.uniform3fv(U.gain,GRADE.gain);gl.uniform2f(U.res,cw,ch);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  gl.uniform3fv(U.lift,GRADE.lift);gl.uniform3fv(U.gain,GRADE.gain);gl.uniform2f(U.res,cw,ch);{const pv=W.player.veh,cs=pv?carScr(pv):null;gl.uniform2f(U.cen,cs?cl(cs.x/E.W,0,1):.5,cs?cl(1-cs.y/E.H,0,1):.5);const hu=RS._heatU();for(let i=0;i<3;i++){const h=hu[i];gl.uniform4f(U['h'+i],h?h[0]:0,h?h[1]:0,h?h[2]:0,h?h[3]:0)}gl.uniform1f(U.tm,W.t%100)}gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
   c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.globalCompositeOperation='copy';c.drawImage(GL.cv,0,0);c.restore()}catch(e){GL=null;glActive=false;RS.stats.glFail=String(e&&e.message||e);return false}
  GL.ms=GL.ms*.9+(performance.now()-t0)*.1;RS.stats.glMs=GL.ms;return true}
 
 /* =====================================================================
    FARTSLINJER OG KONFETTI (skjermrom, over alt utenom HUD)
    ===================================================================== */
-const SL=[];for(let i=0;i<34;i++)SL.push({a:Math.random()*TAU,r:Math.random(),s:.7+Math.random()*.6,w:.5+Math.random()});
-function drawSpeedLines(c,dt){const P=W.player,auto=sstep(42,68,Math.hypot(P.vx||0,P.vy||0))*.55+(P.veh&&P.veh.nitroOn?.65:0);const k=Math.max(RS._sl||0,auto);RS._slV=E.damp(RS._slV||0,k,6,dt);if(RS._slT>0){RS._slT-=dt;if(RS._slT<=0)RS._sl=0}
- const kk=RS._slV;if(kk<.04)return;const cx=E.W/2,cy=E.H/2,R0=Math.hypot(E.W,E.H)*.5;c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);c.globalCompositeOperation='lighter';
- const nit=P.veh&&P.veh.nitroOn;c.fillStyle=nit?'rgb(140,200,255)':'rgb(255,255,255)';
- for(const l of SL){l.r+=dt*l.s*(2.2+kk*3);if(l.r>1){l.r=0;l.a=Math.random()*TAU;l.w=.5+Math.random()}
-  const r0=R0*(.62+l.r*.5),r1=r0+R0*(.12+.2*kk)*l.s,co=Math.cos(l.a),si=Math.sin(l.a),hw=(1+2.2*l.w*kk)*(.4+l.r);
-  c.globalAlpha=Math.min(.32,kk*.26)*Math.sin(l.r*Math.PI);c.beginPath();c.moveTo(cx+co*r0,cy+si*r0);c.lineTo(cx+co*r1-si*hw,cy+si*r1+co*hw);c.lineTo(cx+co*r1+si*hw,cy+si*r1-co*hw);c.closePath();c.fill()}
+/* ---------- FARTSFØLELSE (FIKS2-FX) ----------
+   Alt følger bilens bevegelse, ikke skjermsenteret:
+   • bakkestriper: verdensfaste punkter på veimerking, kantstein og asfalt tegnes som streker langs farten (bevegelsesuskarphet på det som suser forbi)
+   • vindlinjer: lange streker parallelt med fartsretningen som farer bakover forbi bilen (tettest ved kantene, fri korridor rundt bilen)
+   • bilspor: luftkjølvann og «etterbilder» bak racerne, baklysstriper i mørket
+   • varmeflimmer bak eksosen, vibrasjon over ~150 km/t og ved nitro, blå/hvite nitrokanter
+   Strekene er få og billige (ingen fullskjermlag), antallet følger W.render.quality. */
+const SPQ={'høy':{g:80,w:30,tr:8,heat:3,ghost:2},medium:{g:60,w:22,tr:6,heat:2,ghost:2},lav:{g:40,w:14,tr:3,heat:1,ghost:1}};
+const GP=[],WL=[];const SPV={k:0,kh:0,nit:0,li:-1,sp:0,ux:1,uy:0,vib:0,t:0,cin:0};RS.speedFx={on:true,ground:1,wind:1,trail:1,heat:1,vib:1,edge:1};
+const R=Math.random;
+function spdQ(){return SPQ[RS._q]||SPQ.medium}
+function nearLine(L,x,y){const n=L.length;let li=SPV.li,bd=1e9;if(li>=0&&li<n){for(let d=-10;d<=10;d++){const i=(li+d+n)%n,p=L[i],q=(p.x-x)*(p.x-x)+(p.y-y)*(p.y-y);if(q<bd){bd=q;SPV._b=i}}if(bd<400){SPV.li=SPV._b;return SPV.li}}
+ bd=1e9;for(let i=0;i<n;i+=2){const p=L[i],q=(p.x-x)*(p.x-x)+(p.y-y)*(p.y-y);if(q<bd){bd=q;li=i}}SPV.li=li;return li}
+function gpSpawn(p,P,fresh){const T=W.track,v=W.cam.view,vw=v.x1-v.x0,vh=v.y1-v.y0;p.age=fresh?0:.2;p.l=.6+R()*.7;p.lw=1.1+R()*1.5;p.col=null;
+ if(T&&T.line&&T.line.length>8&&R()<.72){const L=T.line,n=L.length,li=nearLine(L,P.x,P.y),fw=(P.vx*Math.cos(L[li].a||0)+P.vy*Math.sin(L[li].a||0))>=0?1:-1;
+  const ahead=Math.max(8,Math.min(46,(Math.hypot(vw,vh)*.5+20)/3)),i=(li+fw*(((R()*ahead)|0)-6)+n*4)%n,q=L[i],a=q.a||0,co=Math.cos(a),si=Math.sin(a),w=(q.w||10)/2,r=R();let o,t;
+  if(r<.28){o=0;t=1}else if(r<.68){o=(R()<.5?-1:1)*(w-.35);t=2}else if(r<.84){o=(R()<.5?-1:1)*w*.5;t=2}else{o=(R()<.5?-1:1)*(w+.25);t=4;p.col='#d9d5cc';p.lw*=1.3}
+  const j=(R()-.5)*3;p.x=q.x+co*j-si*o;p.y=q.y+si*j+co*o;p.t=t;p.lw*=t===1?1.25:1}
+ else{p.x=v.x0+R()*vw+P.vx*.35;p.y=v.y0+R()*vh+P.vy*.35;p.t=R()<.55?0:3}
+ // sperringer i nærheten (betong rød/hvit, dekkstabler, gjerder): streker langs sperringa
+ if(SPV.bar&&SPV.bar.length&&R()<.22){const b=SPV.bar[(R()*SPV.bar.length)|0],u=R();p.x=b.x0+(b.x1-b.x0)*u;p.y=b.y0+(b.y1-b.y0)*u;p.t=4;p.lw=2+R()*1.6;p.col=b.kind==='dekk'?'#1c1c1e':b.kind==='gjerde'?'#c9ccd2':(R()<.5?'#ece8e0':'#d8382c')}}
+function barNear(P){if(SPV.t-(SPV.barT||-9)<.5)return;SPV.barT=SPV.t;const T=W.track,o=SPV.bar||(SPV.bar=[]);o.length=0;if(!T||!T.barriers)return;
+ for(const b of T.barriers){if(!ok(b.x0))continue;const mx=(b.x0+b.x1)/2,my=(b.y0+b.y1)/2;if(Math.abs(mx-P.x)<70&&Math.abs(my-P.y)<70)o.push(b)}}
+function speedUpd(dt){const P=W.player,v=P.veh,cin=!!(W.camDirector&&W.camDirector.cin),on=RS.speedFx.on&&v&&!v._dead&&(W.raceMode||P.mode==='car')&&!cin;
+ const sp=on?Math.hypot(P.vx||0,P.vy||0):0,nit=on&&(v.nitroOn||v.boost>.5&&v.nitroOn!==false&&v.nitroOn)?1:0;SPV.sp=sp;SPV.t+=dt;
+ if(sp>3){SPV.ux=P.vx/sp;SPV.uy=P.vy/sp}
+ const sl=RS._slT>0?RS._sl:0;// W.fx.speedLines(k) fra kameraregissøren gir et ekstra løft
+ SPV.k=E.damp(SPV.k,cl(sstep(20,42,sp)*(1+nit*.25),0,1.2),5,dt);
+ SPV.kh=E.damp(SPV.kh,cl(Math.max(sstep(27,50,sp),(sl-.45)*.55)+nit*.75*sstep(8,25,sp),0,1.4),nit>SPV.nit?14:4,dt);
+ SPV.nit=E.damp(SPV.nit,nit,nit?10:3,dt);
+ // vibrasjon: høyfrekvent, liten (px), over ~150 km/t og ved nitro. Legges oppå kameraristingen (E.sx/E.sy) for dette bildet.
+ if(on&&RS.speedFx.vib&&dt>0){const a=(sstep(38,60,sp)*1.5+SPV.nit*1.1*sstep(15,35,sp))*RS.speedFx.vib;SPV.vib=a;
+  if(a>.05){const t=E.rt,n1=Math.sin(t*93.1)+Math.sin(t*151.7)*.6+(R()-.5)*.8,n2=Math.sin(t*87.3+2)+Math.sin(t*139.9+1)*.6+(R()-.5)*.8;E.sx+=a*n1*.6;E.sy+=a*n2*.6;E.sr+=a*.0009*Math.sin(t*71.3)}
+  // haptikk på mobil: korte, svake pulser under nitro og over ~190 km/t (W.settings.vib===false slår av)
+  if(E.vib&&!(W.settings&&W.settings.vib===false)){const hz=nit?3.6:sp>53?1.4:0;if(hz&&E.rt-(SPV.hT||0)>1/hz){SPV.hT=E.rt;E.vib(nit?14:8)}}}else SPV.vib=0}
+function carScr(v){return{x:(v.x-W.cam.x)*W.cam.z+E.W/2,y:(v.y-W.cam.y)*W.cam.z+E.H/2}}
+// bakkestriper (verdensfaste): veimerking, kantstein, asfaltflekker → streker langs farten
+function drawGroundStreaks(c,dt){const k=SPV.k*RS.speedFx.ground,P=W.player,v=P.veh;if(k<.03||!v){return}
+ const q=spdQ(),N=Math.round(q.g*cl(k*1.2,.25,1)),z=W.cam.z,cx=W.cam.x,cy=W.cam.y,hw=E.W/2,hh=E.H/2,cs=carScr(v),vw=W.cam.view,mx=12;
+ barNear(P);while(GP.length<N){const p={};gpSpawn(p,P,true);GP.push(p)}if(GP.length>N)GP.length=N;
+ const tau=.09+.13*k,dx=P.vx*tau*z,dy=P.vy*tau*z,ln=Math.hypot(dx,dy);if(ln<2)return;
+ c.lineCap='round';c.globalCompositeOperation='source-over';
+ for(const p of GP){p.age+=dt;if(p.x<vw.x0-mx-30||p.x>vw.x1+mx+30||p.y<vw.y0-mx-30||p.y>vw.y1+mx+30){gpSpawn(p,P,true);continue}
+  const sx=(p.x-cx)*z+hw,sy=(p.y-cy)*z+hh;if(sx<-ln-4||sx>E.W+ln+4||sy<-ln-4||sy>E.H+ln+4)continue;
+  const d=Math.hypot(sx-cs.x,sy-cs.y),aw=sstep(10,48,d),fa=Math.min(1,p.age/.12);if(aw<.02)continue;
+  const base=p.t===1?.62:p.t===2?.6:p.t===4?.55:p.t===3?.34:.45;c.globalAlpha=Math.min(.85,k*base*aw*fa);
+  c.strokeStyle=p.col||(p.t===1?'#ffd75a':p.t===3?'#000000':'#ffffff');c.lineWidth=p.lw*(.8+k*.6);
+  c.beginPath();c.moveTo(sx,sy);c.lineTo(sx+dx*p.l,sy+dy*p.l);c.stroke()}
+ c.globalAlpha=1}
+// vindlinjer: parallelle med farten, farer bakover forbi bilen; blå/hvite ved nitro
+function drawWindLines(c,dt){const kh=SPV.kh*RS.speedFx.wind,P=W.player,v=P.veh;if(kh<.03||!v)return;
+ const q=spdQ(),N=Math.round(q.w*cl(kh,.3,1.2)),ux=SPV.ux,uy=SPV.uy,nx=-uy,ny=ux,cs=carScr(v),D=Math.hypot(E.W,E.H)*.62,sp=SPV.sp,z=W.cam.z,nit=SPV.nit;
+ while(WL.length<N)WL.push({a:(R()*2-1)*D,o:0,s:0,l:0,w:0,c:0,dead:1});if(WL.length>N)WL.length=N;
+ const S=sp*z*2.2+500;c.lineCap='round';
+ for(const l of WL){if(l.dead||l.a<-D-l.l){l.dead=0;l.a=D*(.6+R()*.5);let o=0;for(let t=0;t<4;t++){o=(R()*2-1)*D;if(Math.abs(o)>45)break}l.o=o;l.s=.75+R()*.6;l.l=(40+R()*90)*(.6+kh*.6);l.w=.7+R()*1.6;l.c=R()<.5?1:0}
+  l.a-=S*l.s*dt;const x0=cs.x+ux*l.a+nx*l.o,y0=cs.y+uy*l.a+ny*l.o,x1=x0+ux*l.l,y1=y0+uy*l.l;
+  if((x0<-20&&x1<-20)||(x0>E.W+20&&x1>E.W+20)||(y0<-20&&y1<-20)||(y0>E.H+20&&y1>E.H+20))continue;
+  const ow=sstep(26,150,Math.abs(l.o)),ed=Math.max(Math.abs(x0-E.W/2)/(E.W/2),Math.abs(y0-E.H/2)/(E.H/2)),ew=.55+.45*cl(ed,0,1);
+  const a=Math.min(.8,kh*.7*ow*ew);if(a<.02)continue;const w=l.w*(.8+kh*.7+nit*.6);
+  c.globalAlpha=a*.45;c.strokeStyle='#000000';c.lineWidth=w+1.6;c.beginPath();c.moveTo(x0,y0);c.lineTo(x1,y1);c.stroke();
+  c.globalAlpha=a;c.strokeStyle=nit>.3?(l.c?'#8fd3ff':'#f2fbff'):'#ffffff';c.lineWidth=w;c.beginPath();c.moveTo(x0,y0);c.lineTo(x1,y1);c.stroke()}
+ c.globalAlpha=1}
+// veimerking og kantstein «smøres ut» i fart: midtstripa blir en sammenhengende strek og kantene får lyse striper (som bevegelsesuskarphet)
+function drawRoadSmear(c){const k=SPV.k*RS.speedFx.ground,T=W.track,P=W.player;if(k<.05||!T||!T.line||T.line.length<8||!P.veh)return;const L=T.line,n=L.length,li=nearLine(L,P.x,P.y),cl0=!!L.closed;
+ const seg=(off,col,lw,al,dash)=>{c.globalAlpha=al;c.strokeStyle=col;c.lineWidth=lw;c.beginPath();let st=false;
+  for(let d=-34;d<=40;d++){let i=li+d;if(cl0)i=(i+n)%n;else if(i<0||i>=n){st=false;continue}const q=L[i],a=q.a||0,x=q.x-Math.sin(a)*off,y=q.y+Math.cos(a)*off;if(!W.inView(x,y,4)){st=false;continue}if(!st){c.moveTo(x,y);st=true}else c.lineTo(x,y)}c.stroke()};
+ c.save();c.lineCap='round';c.lineJoin='round';
+ seg(0,'#f2c94c',.16+.1*k,.42*k);                       // midtstripa
+ const w=(L[li].w||10)/2;seg(w-.3,'#ffffff',.14+.12*k,.3*k);seg(-(w-.3),'#ffffff',.14+.12*k,.3*k); // kantlinjer
+ seg(w+.15,'#e6e2da',.35,.22*k);seg(-(w+.15),'#e6e2da',.35,.22*k);                                    // kantstein
+ c.restore();c.globalAlpha=1}
+// bilspor (i verdensrom, under bilene): luftkjølvann, etterbilder og dekkstriper
+function drawTrails(c){if(!RS.speedFx.on||!RS.speedFx.trail)return;const L=W.racers&&W.racers.length?W.racers:null;if(!L)return;const q=spdQ(),pv=W.player.veh;let n=0;
+ c.save();c.lineCap='round';
+ for(const v of L){if(!v||v._dead||!v.body||!ok(v.x))continue;if(!W.inView(v.x,v.y,12))continue;let vx=0,vy=0;try{const lv=v.body.getLinearVelocity();vx=lv.x;vy=lv.y}catch(_){continue}
+  const sp=Math.hypot(vx,vy),k=sstep(18,44,sp)*(v.nitroOn?1.25:1);if(k<.04)continue;if(++n>q.tr)break;
+  const ux=vx/sp,uy=vy/sp,nx=-uy,ny=ux,len=v.len||4.4,wid=(v.wid||1.9),mine=v===pv,a=v.a||0,co=Math.cos(a),si=Math.sin(a),z0=v.z||0;
+  const rx=v.x-co*len*.48,ry=v.y-si*len*.48,Lt=sp*(.09+.09*k)*(mine?1.15:1);
+  // etterbilder i bilens farge (bevegelsesuskarphet på selve bilen)
+  if(q.ghost&&v.color){c.fillStyle=v.color;for(let g=1;g<=q.ghost;g++){const o=sp*.03*g*(.6+k*.6);c.globalAlpha=(.3/g)*k;c.save();c.translate(v.x-ux*o,v.y-uy*o-z0*.3);c.rotate(a);c.fillRect(-len/2,-wid/2,len,wid);c.restore()}}
+  // luftkjølvann: lys kile bak bilen
+  const g=c.createLinearGradient(rx,ry,rx-ux*Lt,ry-uy*Lt);g.addColorStop(0,'rgba(255,255,255,'+(.5*k).toFixed(3)+')');g.addColorStop(1,'rgba(255,255,255,0)');
+  c.globalAlpha=1;c.fillStyle=g;c.beginPath();c.moveTo(rx+nx*wid*.45,ry+ny*wid*.45);c.lineTo(rx-nx*wid*.45,ry-ny*wid*.45);c.lineTo(rx-ux*Lt-nx*wid*.12,ry-uy*Lt-ny*wid*.12);c.lineTo(rx-ux*Lt+nx*wid*.12,ry-uy*Lt+ny*wid*.12);c.closePath();c.fill();
+  // dekkstriper: to mørke streker fra bakhjulene (gummi og asfaltstøv som suser forbi)
+  c.strokeStyle='rgba(20,20,22,1)';c.lineWidth=.22;c.globalAlpha=.32*k;for(const sd of[-1,1]){const wx=v.x-co*len*.3-si*sd*wid*.4,wy=v.y-si*len*.3+co*sd*wid*.4;c.beginPath();c.moveTo(wx,wy);c.lineTo(wx-ux*Lt*.7,wy-uy*Lt*.7);c.stroke()}}
+ c.restore();c.globalAlpha=1}
+// baklysstriper i mørket (lyses opp, over lyskartet)
+function drawTailStreaks(c){const dark=W.fx&&W.fx._dark?W.fx._dark():(SUN.night||0);if(dark<.25||!W.racers)return;const z=W.cam.z,cx=W.cam.x,cy=W.cam.y,hw=E.W/2,hh=E.H/2;
+ c.save();c.globalCompositeOperation='lighter';c.lineCap='round';
+ for(const v of W.racers){if(!v||v._dead||!v.body||!W.inView(v.x,v.y,15))continue;let vx=0,vy=0;try{const lv=v.body.getLinearVelocity();vx=lv.x;vy=lv.y}catch(_){continue}
+  const sp=Math.hypot(vx,vy),k=sstep(14,40,sp);if(k<.05)continue;const a=v.a||0,co=Math.cos(a),si=Math.sin(a),len=v.len||4.4,wid=v.wid||1.9,L=sp*.16*z;
+  for(const sd of[-1,1]){const x=(v.x-co*len*.5-si*sd*wid*.36-cx)*z+hw,y=(v.y-si*len*.5+co*sd*wid*.36-cy)*z+hh,ex=x-vx/sp*L,ey=y-vy/sp*L;
+   const g=c.createLinearGradient(x,y,ex,ey);g.addColorStop(0,'rgba(255,40,30,'+(.85*k*dark).toFixed(3)+')');g.addColorStop(1,'rgba(255,20,10,0)');c.strokeStyle=g;c.lineWidth=Math.max(1.2,.3*z);c.beginPath();c.moveTo(x,y);c.lineTo(ex,ey);c.stroke()}}
  c.restore()}
+// varmeflimmer bak eksosen: på 'høy' med WebGL forvrenges bildet i skyggeleggeren; ellers bølgende lys/mørke striper (billig «flimmer»)
+const HEAT=[];let heatSpr=null;
+function mkHeat(){const w=64,h=32,cv=mk(w,h),x=cv.getContext('2d'),id=x.createImageData(w,h),d=id.data;
+ for(let j=0;j<h;j++)for(let i=0;i<w;i++){const u=i/w,vv=j/h,env=Math.sin(Math.PI*u)*Math.pow(Math.sin(Math.PI*vv),1.5)*(1-u*.55),s=Math.sin(vv*TAU*3+Math.sin(u*TAU*2)*1.4+u*7),o=(j*w+i)*4,b=s>0?255:0;d[o]=b;d[o+1]=b;d[o+2]=b;d[o+3]=Math.round(cl(Math.abs(s)*env,0,1)*255)}
+ x.putImageData(id,0,0);return cv}
+function collectHeat(){HEAT.length=0;if(!RS.speedFx.on||!RS.speedFx.heat||!W.racers)return;const q=spdQ(),pv=W.player.veh;
+ const L=pv?[pv].concat(W.racers.filter(v=>v!==pv)):W.racers;
+ for(const v of L){if(HEAT.length>=q.heat)break;if(!v||v._dead||!v.body||!W.inView(v.x,v.y,6))continue;const th=Math.max(v.throttle||0,v.nitroOn?1.4:0,(v.rpm||0)>.8?.7:0);if(th<.35)continue;
+  const a=v.a||0,co=Math.cos(a),si=Math.sin(a),len=v.len||4.4;let ex=v.x-co*len*.55,ey=v.y-si*len*.55;
+  HEAT.push({x:ex-co*1.1,y:ey-si*1.1,a,k:cl(th,0,1.4),r:1.6+(v.nitroOn?1:0)})}}
+function drawHeatFake(c){if(!HEAT.length||glActive)return;if(!heatSpr)heatSpr=mkHeat();const t=W.t;c.save();
+ for(let i=0;i<HEAT.length;i++){const h=HEAT[i];c.save();c.translate(h.x,h.y);c.rotate(h.a+Math.PI);const L=h.r*1.9,Wd=h.r*1.05,ph=(t*3.2+i*.37)%1;
+  c.globalCompositeOperation='soft-light';c.globalAlpha=.5*Math.min(1,h.k);c.drawImage(heatSpr,-L*.15,-Wd/2+Math.sin(t*23+i)*.06,L,Wd);
+  c.globalCompositeOperation='overlay';c.globalAlpha=.16*Math.min(1,h.k);c.scale(1,-1);c.drawImage(heatSpr,-L*.1+ph*.2,-Wd/2,L,Wd);c.restore()}
+ c.restore()}
+RS._heatU=function(){// til WebGL: opptil 3 kilder i uv (y opp), radius i uv-x og styrke
+ const o=[];if(!HEAT.length)return o;const z=W.cam.z;for(const h of HEAT){const sx=((h.x-W.cam.x)*z+E.W/2)/E.W,sy=((h.y-W.cam.y)*z+E.H/2)/E.H;o.push([sx,1-sy,h.r*z*1.3/E.W,h.k])}return o};
+// nitro: blå/hvite skimrende kanter (lette streker langs skjermkantene; vignetten i post2D gir glorien)
+const NE=[];for(let i=0;i<22;i++)NE.push({p:R(),s:.6+R()*.9,l:.06+R()*.16,e:i&3,w:1.5+R()*2.5,c:R()<.5});
+// nitroglød: forhåndstegnet i full oppløsning (én gang per størrelse) og tegnet 1:1 bare i kantbåndene; erstatter den gamle blå fullVig-vignetten
+let NEG=null,NEGk='';
+function nitroGlow(c,k){const cw=E.cv.width,ch=E.cv.height,b=Math.round(Math.min(cw,ch)*.1),key=cw+'x'+ch;
+ if(NEGk!==key||!NEG){NEGk=key;NEG=NEG||mk(cw,ch);NEG.width=cw;NEG.height=ch;const x=NEG.getContext('2d');x.clearRect(0,0,cw,ch);
+  const mkG=(x0,y0,x1,y1)=>{const g=x.createLinearGradient(x0,y0,x1,y1);g.addColorStop(0,'rgba(140,200,255,1)');g.addColorStop(.3,'rgba(70,140,255,.5)');g.addColorStop(1,'rgba(40,90,255,0)');return g};
+  x.fillStyle=mkG(0,0,0,b);x.fillRect(0,0,cw,b);x.fillStyle=mkG(0,ch,0,ch-b);x.fillRect(0,ch-b,cw,b);
+  x.globalCompositeOperation='lighter';x.fillStyle=mkG(0,0,b,0);x.fillRect(0,0,b,ch);x.fillStyle=mkG(cw,0,cw-b,0);x.fillRect(cw-b,0,b,ch);NEG._b=b}
+ const B=NEG._b,fl=.75+.25*Math.sin(SPV.t*37)*Math.sin(SPV.t*13.7);c.save();c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='lighter';c.globalAlpha=Math.min(1,k*.75*fl);
+ c.drawImage(NEG,0,0,cw,B,0,0,cw,B);c.drawImage(NEG,0,ch-B,cw,B,0,ch-B,cw,B);c.drawImage(NEG,0,B,B,ch-2*B,0,B,B,ch-2*B);c.drawImage(NEG,cw-B,B,B,ch-2*B,cw-B,B,B,ch-2*B);c.restore()}
+function drawNitroEdges(c,dt){const k=SPV.nit*RS.speedFx.edge;if(k<.04)return;const Wd=E.W,H=E.H,u=SPV.ux,v=SPV.uy;c.save();c.globalCompositeOperation='lighter';c.lineCap='round';nitroGlow(c,k);
+ for(const e of NE){// langs kanten, mot fartsretningen projisert på kanten
+  const horiz=e.e<2,dir=horiz?(u>=0?-1:1):(v>=0?-1:1);e.p+=dir*dt*e.s*(1.2+SPV.sp/30);if(e.p>1.1)e.p-=1.2;if(e.p<-.1)e.p+=1.2;
+  const inset=3+((e.e*7+e.l*90)%22),Ls=e.l*(horiz?Wd:H)*(1+k*.6);let x0,y0,x1,y1;
+  if(e.e===0){x0=e.p*Wd;y0=inset;x1=x0-dir*Ls;y1=y0}else if(e.e===1){x0=e.p*Wd;y0=H-inset;x1=x0-dir*Ls;y1=y0}else if(e.e===2){x0=inset;y0=e.p*H;x1=x0;y1=y0-dir*Ls}else{x0=Wd-inset;y0=e.p*H;x1=x0;y1=y0-dir*Ls}
+  c.globalAlpha=k*(.45+.35*Math.sin(SPV.t*31+e.p*20));c.strokeStyle=e.c?'#9fd8ff':'#ffffff';c.lineWidth=e.w;c.beginPath();c.moveTo(x0,y0);c.lineTo(x1,y1);c.stroke()}
+ c.restore()}
+RS._spv=SPV;// feilsøking/test
+RS.speedState=()=>({ms:+(RS.stats.spd||0).toFixed(2),k:+SPV.k.toFixed(2),kh:+SPV.kh.toFixed(2),nit:+SPV.nit.toFixed(2),vib:+SPV.vib.toFixed(2),ground:GP.length,wind:WL.length,heat:HEAT.length});
+function drawSpeedLines(c,dt){const t0=performance.now();drawSpeedLines0(c,dt);RS.stats.spd=(RS.stats.spd||0)*.9+(performance.now()-t0+(RS._spLow||0))*.1}
+function drawSpeedLines0(c,dt){if(RS._slT>0){RS._slT-=dt;if(RS._slT<=0)RS._sl=0}RS._slV=SPV.kh;if(!RS.speedFx.on)return;c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);
+ // samme risting som verden (bakkestriper ligger fast i verden)
+ c.translate(E.W/2+E.sx,E.H/2+E.sy);c.rotate(E.sr);c.translate(-E.W/2,-E.H/2);
+ try{drawTailStreaks(c);drawGroundStreaks(c,dt);drawWindLines(c,dt)}finally{c.restore()}
+ c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);try{drawNitroEdges(c,dt)}finally{c.restore()}}
 const CF=[];const CFC=['#ff3d6e','#ffd23d','#3dd6ff','#7dff6a','#ff8a3d','#c77dff','#ffffff'];
 RS.confetti=function(n){n=cl(n==null?160:n|0,1,400);for(let i=0;i<n;i++){if(CF.length>500)CF.shift();CF.push({x:Math.random()*E.W,y:-20-Math.random()*E.H*.6,vx:(Math.random()-.5)*60,vy:60+Math.random()*120,r:Math.random()*TAU,vr:(Math.random()-.5)*12,s:4+Math.random()*5,c:CFC[(Math.random()*CFC.length)|0],ph:Math.random()*TAU,t:0})}};
 function drawConfetti(c,dt){if(!CF.length)return;c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);c.globalCompositeOperation='source-over';
@@ -324,9 +454,9 @@ function wrapBuildings(){const cur=W.drawBuildings;if(!cur||cur._grafikk)return;
    ===================================================================== */
 let lastRT=0;
 W.mods.push({name:'render-pre',order:11,
- init(){wrapBuildings();casters.clear();fcN=0;CF.length=0;RS._sl=0;RS._bb=0;RS._bbT=0},
- update(dt){updSun();wrapBuildings();if(E.setDprMax){const d=RS.dprMax||Q().dpr||2;if(d!==E.dprMax)E.setDprMax(d)}W.carShadowsDrawn=RS.carShadows&&!RS.dbg.off;if(RS._bbT>0)RS._bbT-=dt},
- drawLow(c){if(RS.dbg.off)return;try{drawRamps(c);drawSmallShadows(c)}catch(e){console.error(e)}}});
+ init(){wrapBuildings();casters.clear();fcN=0;CF.length=0;RS._sl=0;RS._bb=0;RS._bbT=0;GP.length=0;WL.length=0;SPV.k=SPV.kh=SPV.nit=0;SPV.li=-1},
+ update(dt){updSun();wrapBuildings();if(E.setDprMax){const d=RS.dprMax||Q().dpr||2;if(d!==E.dprMax)E.setDprMax(d)}W.carShadowsDrawn=RS.carShadows&&!RS.dbg.off;if(RS._bbT>0)RS._bbT-=dt;try{speedUpd(dt)}catch(e){console.error(e)}},
+ drawLow(c){if(RS.dbg.off)return;try{drawRamps(c);drawSmallShadows(c)}catch(e){console.error(e)}const t0=performance.now();try{drawRoadSmear(c);drawTrails(c);collectHeat();drawHeatFake(c)}catch(e){console.error(e)}RS._spLow=performance.now()-t0}});
 W.mods.push({name:'render',order:95,
  drawLight(c){const rdt=Math.min(.05,Math.max(0,E.rt-lastRT));lastRT=E.rt;autoQuality();if(RS.dbg.off)return;const t0=performance.now();
   try{drawWindowsLit(c);drawFlares(c);

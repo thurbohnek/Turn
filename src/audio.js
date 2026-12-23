@@ -80,6 +80,8 @@ function gTick(g,want,dt,hold){if(!g)return;if(want){g.off=0;if(!g.on){for(const
    Miksegraf (én per AudioContext; også brukt av OfflineAudioContext i test)
    --------------------------------------------------------------------- */
 const VOLDEF={master:.9,motor:.9,effekter:1,miljo:.8,musikk:.45,ui:.8};
+// FIKS2-FX: miksebalanse oppå brukerens volum – musikken +2,5 dB (×1,33), motoren −1 dB (×0,89); med mindre ducking ≈ +6 dB i løp, så musikken bærer løpet
+const MIXK={musikk:1.33,motor:.89};
 const BUSALIAS={master:'master',engine:'motor',motor:'motor',eng:'motor',sfx:'effekter',effekter:'effekter',fx:'effekter',amb:'miljo',miljo:'miljo','miljø':'miljo',ambience:'miljo',music:'musikk',musikk:'musikk',mus:'musikk',ui:'ui'};
 const VOL=Object.assign({},VOLDEF);
 function loadVol(){for(const k in VOLDEF){const v=LG('vol_'+k,VOLDEF[k]);VOL[k]=isN(v)?v:VOLDEF[k]}const m=LG('mul',null);if(m&&m.length===2){sfxMul=isN(m[0])?m[0]:1;musMul=isN(m[1])?m[1]:1}}
@@ -95,7 +97,7 @@ function mkS(ac,dest,offline){const S={ac,offline:!!offline,waves:{},shots:[],sr
  S.an=null;
  // verden: busser → wIn → wGate (scene: løp/pause/meny) → wLP (sakte film, pause) → master
  S.wIn=G(ac,1);S.wGate=G(ac,1);S.wLP=BQ(ac,'lowpass',20000,.6);S.wIn.connect(S.wGate);S.wGate.connect(S.wLP);S.wLP.connect(S.pre);
- S.bus={eng:G(ac,VOL.motor),sfx:G(ac,VOL.effekter),amb:G(ac,VOL.miljo),mus:G(ac,VOL.musikk),ui:G(ac,VOL.ui)};
+ S.bus={eng:G(ac,VOL.motor*MIXK.motor),sfx:G(ac,VOL.effekter),amb:G(ac,VOL.miljo),mus:G(ac,VOL.musikk*MIXK.musikk),ui:G(ac,VOL.ui)};
  S.engDuck=G(ac,1);S.engGate=G(ac,1);S.bus.eng.connect(S.engDuck);S.engDuck.connect(S.engGate);S.engGate.connect(S.wIn);S.bus.sfx.connect(S.wIn);S.bus.amb.connect(S.wIn);
  // musikk: duck → pause-lavpass → nivå → master
  S.musDuck=G(ac,1);S.musLP=BQ(ac,'lowpass',20000,.7);S.musG=G(ac,1);S.bus.mus.connect(S.musDuck);S.musDuck.connect(S.musLP);S.musLP.connect(S.musG);S.musG.connect(S.pre);S.bus.ui.connect(S.pre);
@@ -113,7 +115,7 @@ function mkS(ac,dest,offline){const S={ac,offline:!!offline,waves:{},shots:[],sr
  S.gWorld=mkGate([[S.wIn,S.wGate],[S.rvW,S.rvGate]]);S.gMrv=mkGate([[S.mrvSend,S.rvIn]]);S.gRv=mkGate([[S.rvIn,S.cv]]);S.gDly=mkGate([[S.dlyRet,S.bus.mus]]);
  S.duckT=0;S.duck=1;
  return S}
-function applyVol(S){if(!S)return;const t=S.ac.currentTime,a=sfxMul,b=musMul;S.pre.gain.setTargetAtTime(VOL.master,t,.05);S.bus.eng.gain.setTargetAtTime(VOL.motor*a,t,.05);S.bus.sfx.gain.setTargetAtTime(VOL.effekter*a,t,.05);S.bus.amb.gain.setTargetAtTime(VOL.miljo*a,t,.05);S.bus.mus.gain.setTargetAtTime(VOL.musikk*b,t,.05);S.bus.ui.gain.setTargetAtTime(VOL.ui*a,t,.05)}
+function applyVol(S){if(!S)return;const t=S.ac.currentTime,a=sfxMul,b=musMul;S.pre.gain.setTargetAtTime(VOL.master,t,.05);S.bus.eng.gain.setTargetAtTime(VOL.motor*a*MIXK.motor,t,.05);S.bus.sfx.gain.setTargetAtTime(VOL.effekter*a,t,.05);S.bus.amb.gain.setTargetAtTime(VOL.miljo*a,t,.05);S.bus.mus.gain.setTargetAtTime(VOL.musikk*b*MIXK.musikk,t,.05);S.bus.ui.gain.setTargetAtTime(VOL.ui*a,t,.05)}
 
 /* --- posisjon: volum, lavpass og panorering etter avstand til kameraet --- */
 function sp(x,y,range){const cam=W.cam;if(x==null||!isN(x)||!isN(y)||!cam)return{g:1,pan:0,lp:20000,far:0,d:0};const rg=range||1,dx=x-cam.x,dy=y-cam.y,d=Math.sqrt(dx*dx+dy*dy+36)/rg;
@@ -194,10 +196,10 @@ function updPE(S,o,v,dt){if(o.st.type!==v.type)applyP(S,o,v.type);const ac=S.ac,
  if(two){st.twoT+=dt;st.popT-=dt;if(st.popT<=0){st.popT=.045+R()*.11;pop(S,o,R()<.22?1:.45+R()*.45,0)}}else st.twoT=0;
  T(o.ibp.frequency,900+2600*rpm);T(o.ig.gain,P.intake*thr*(.15+.85*rpm)*.6);
  T(o.tw.frequency,1600+7200*b,.05);T(o.twg.gain,P.turbo*b*b*(.25+.75*thr)*.05,.05);T(o.thp.frequency,2500+4000*b,.05);T(o.tng.gain,P.turbo*b*(.3+.7*thr)*.09,.05);
- T(o.nhg.gain,nit*.07,.05);T(o.subG.gain,nit*.5,.03);
+ T(o.nhg.gain,nit*.1,.05);T(o.subG.gain,nit*.95,.03);T(o.sub.frequency,34+22*cl(rpm,0,1),.05);T(o.subLp.frequency,220+160*nit,.05);T(o.r1.gain,6+6*nit,.05); // FIKS2-FX: nitro gir mer bass og brøl
  T(o.wh.frequency,RPM/60*(P.wT||8),.02);T(o.whg.gain,P.whine*.035*(.3+.7*ld)*cl(spd/10,0,1),.05);
  T(o.cg.gain,P.clatter*(.25+.5*(1-cl(rpm,0,1)))*.5,.05);T(o.chp.frequency,2600+1200*rpm);
- const vol=.42*P.vol*(.5+.3*ld+.2*cl(rpm,0,1))*(1+nit*.25)*(1+(v.hold?.18*thr:0))*(v.vol==null?1:v.vol);T(o.out.gain,vol,.04);o.tgt=vol;
+ const vol=.42*P.vol*(.5+.3*ld+.2*cl(rpm,0,1))*(1+nit*.45)*(1+(v.hold?.18*thr:0))*(v.vol==null?1:v.vol);T(o.out.gain,vol,.04);o.tgt=vol;
  // giring: kort kutt + smell
  const g=v.gear|0;if(st.gear!=null&&g!==st.gear){if(g>st.gear&&st.gear>0)shiftCut(S,o,t);else if(g<st.gear&&g>0&&thr<.4&&rpm>.35&&P.crackle)popBurst(S,o,2+(R()*2|0),.5)}st.gear=g;
  // gass-slipp: blow-off og smell i eksosen
@@ -268,9 +270,10 @@ function updWorld(S,w,d,dt){const t=S.ac.currentTime,T=(p,x,tc)=>p.setTargetAtTi
  T(w.scG.gain,.12*cl(s*2.5,0,1)*(1-q)*cl(v/20,0,1)*(1-air),.05);
  T(w.grG.gain,.55*sf*cl(v/22,0,1.3)*(1+s)*(1-air),.06);T(w.grBp.frequency,1300+v*18,.1);
  T(w.ruG.gain,(1-air)*cl(v/30,0,1.2)*(.1+.5*sf),.06);T(w.ruLp.frequency,80+v*3+sf*80,.1);
- T(w.roG.gain,(1-air)*cl(v/60,0,1.4)*.12,.08);T(w.roLp.frequency,Math.min(1400,250+v*9),.1);
+ T(w.roG.gain,(1-air)*Math.pow(cl(v/55,0,1.4),1.3)*.32,.08);T(w.roLp.frequency,Math.min(2200,250+v*24),.1); // FIKS2-FX: veibrus stiger tydelig med farten
  // raskere biler (FIKS-BIL ×1,42): vinden stiger jevnt helt til ~100 m/s uten å klippe
- const wi=Math.min(1.35,Math.pow(v/82,1.8)+air*.15);T(w.wiG.gain,.3*wi,.1);T(w.wiLg.gain,.12*wi,.2);T(w.wiBp.frequency,Math.min(2600,280+v*17),.15);T(w.wiHg.gain,.05*wi*wi,.1)}
+ // FIKS2-FX: vindsuset kommer tidligere og stiger bratt over ~100 km/t (≈ −14 dB ved 100, −8 dB ved 160, −5 dB ved 210 km/t relativt)
+ const wi=Math.min(1.5,Math.pow(v/60,1.7)+air*.15);T(w.wiG.gain,.5*wi,.1);T(w.wiLg.gain,.14*wi,.2);T(w.wiBp.frequency,Math.min(3200,300+v*24),.15);T(w.wiHg.gain,.09*wi*wi,.1)}
 const tireReq=[],scrReq=[];let tireN=0,scrN=0;for(let i=0;i<8;i++){tireReq.push({x:0,y:0,v:0,w:0});scrReq.push({x:0,y:0,v:0,w:0})}
 function pushReq(L,n,x,y,v){const cam=W.cam||{x:0,y:0},d2=(x-cam.x)*(x-cam.x)+(y-cam.y)*(y-cam.y);if(d2>9000)return n;const w=v/(1+d2/400);
  if(n<8){const r=L[n++];r.x=x;r.y=y;r.v=v;r.w=w}else{let mi=0;for(let i=1;i<8;i++)if(L[i].w<L[mi].w)mi=i;if(L[mi].w<w){const r=L[mi];r.x=x;r.y=y;r.v=v;r.w=w}}return n}
@@ -329,7 +332,7 @@ const MAT={metal:'metal',metall:'metal',car:'metal',steel:'metal','stål':'metal
 function crashS(S,imp,x,y,material){const lastCrash=S.lastCrash||(S.lastCrash={});imp=+imp||0;if(imp>1&&imp<60)return;let k=imp<=1?imp:Math.log(imp/60)/Math.log(20000/60);k=cl(k,0,1.2);const m=MAT[material]||MAT[String(material||'').toLowerCase()]||'metal';
  const now=S.ac.currentTime,L=lastCrash[m];if(L&&now-L.t<.07&&k<L.k*1.5+.05)return;lastCrash[m]={t:now,k};
  const ch=shot(S,x,y,.38+.75*Math.min(1,k),1.8,.12+.28*k);if(!ch)return;const D=ch.n,t=ch.t;
- if(k>.55&&ch.s.d<40){S.duckT=Math.max(S.duckT,.3+.6*k)}
+ // (FIKS2-FX: krasjlyden alene dukker ikke lenger musikken – se hendelsen 'crash' for spillerens egne store krasj)
  if(m==='metal'){O(S,D,{t,f:118+R()*25,f2:40,d:.22+.32*k,v:.85});N(S,D,{t,ft:'lowpass',f:1400+2400*k,f2:160,d:.18+.35*k,v:.95});N(S,D,{t,f:1700+R()*900,q:1.2,d:.09+.24*k,v:.7});
   const b=280+R()*320;for(const [m2,vv] of[[1,.16],[2.76,.12],[5.4,.07]])O(S,D,{t,type:'triangle',f:b*m2*(1+(R()-.5)*.02),d:.3+.9*k,v:vv*(.7+k)});
   if(k>.35)NG(S,D,{t:t+.02,n:Math.round(4+k*10),span:.45*k+.05,f0:1200,f1:5400,q:3,d0:.02,d1:.06,v0:.12,v1:.28,fade:1});
@@ -362,7 +365,7 @@ function glassSnd(S,D,t,k){N(S,D,{t,ft:'highpass',f:3800,d:.14,v:.75*k});N(S,D,{
  OG(S,D,{t,n:Math.round(8+10*k),span:.55*k+.05,f0:2400,f1:7600,type:'sine',d0:.04,d1:.14,v0:.07,v1:.16});OG(S,D,{t:t+.02,n:Math.round(4+6*k),span:.6*k+.05,f0:3000,f1:9000,type:'triangle',d0:.03,d1:.1,v0:.05,v1:.12});
  NG(S,D,{t:t+.25,n:Math.round(3+6*k),span:.5,f0:4000,f1:8000,q:6,d0:.01,d1:.025,v0:.05,v1:.12})}
 function explosionS(S,x,y,power){power=cl(+power||1,.15,6);const k=cl(power/2.5,.25,1.4),s0=sp(x,y,1+power*.5),delay=Math.min(.45,s0.d/343);
- const ch=shot(S,x,y,.8+.45*k,5,.6+.2*k,1+power*.5);if(!ch)return;const D=ch.n,t=ch.t+delay;if(s0.d<60)S.duckT=Math.max(S.duckT,1.2*k);
+ const ch=shot(S,x,y,.8+.45*k,5,.6+.2*k,1+power*.5);if(!ch)return;const D=ch.n,t=ch.t+delay;if(s0.d<25&&k>.6)duckMus(S,.45*k,.7);
  N(S,D,{t,ft:'highpass',f:1200,d:.09,v:.9});N(S,D,{t,f:2600,q:.7,d:.25,v:.5});
  O(S,D,{t,f:80,f2:28,sd:.7,d:1.6+.6*k,v:1});O(S,D,{t,f:44,f2:20,d:2.4+.5*k,v:.85,at:.01});
  N(S,D,{t,ft:'lowpass',f:2400,f2:110,sd:1.6,d:2.8+1.2*k,v:1,brown:true,at:.004,hold:.08});N(S,D,{t,ft:'lowpass',f:600,f2:60,d:3.6+k,v:.7,brown:true,rate:.7});
@@ -375,12 +378,19 @@ function explosionS(S,x,y,power){power=cl(+power||1,.15,6);const k=cl(power/2.5,
 function countdownS(S,n){const ac=S.ac,t=ac.currentTime+.01,D=G(ac,1),rs=G(ac,.35);D.connect(S.bus.ui);D.connect(rs);rs.connect(S.rvIn);
  if(n>0){O(S,D,{t,f:880,d:.42,v:.32,at:.004,hold:.16});O(S,D,{t,type:'square',f:880,d:.3,v:.07,lp:2600,hold:.12});O(S,D,{t,f:440,d:.3,v:.12,hold:.1});N(S,D,{t,ft:'highpass',f:3000,d:.02,v:.12})}
  else{for(const [f,v] of[[1760,.22],[1318.5,.16],[880,.26],[440,.2]]){O(S,D,{t,f,d:1.5,v,at:.006,hold:.35});O(S,D,{t,type:'sawtooth',f:f*1.003,d:1.1,v:v*.18,lp:4200,lp2:900,hold:.2})}
-  O(S,D,{t,f:150,f2:40,d:.45,v:.8});N(S,D,{t,ft:'highpass',f:2400,d:.6,v:.3,at:.004});N(S,D,{t,ft:'lowpass',f:500,f2:80,d:.9,v:.5,brown:true});S.duckT=Math.max(S.duckT,.2)}
+  O(S,D,{t,f:150,f2:40,d:.45,v:.8});N(S,D,{t,ft:'highpass',f:2400,d:.6,v:.3,at:.004});N(S,D,{t,ft:'lowpass',f:500,f2:80,d:.9,v:.5,brown:true})}
  cleanup(S,[D,rs],2)}
+/* FIKS2-FX: musikk-ducking – kort og grunn, høyst én gang per 2 s, aldri forlenget av andre lyder */
+function duckMus(S,dur,depth){const now=S.ac.currentTime;if(S.duckT>0||now-(S.duckAt||-9)<2)return;S.duckAt=now;S.duckT=cl(dur,.1,.5);S.duckK=cl(depth,.3,1);S.duckN=(S.duckN||0)+1}
+/* FIKS2-FX: Doppler-sus når en bil passerer tett (spilleren forbi AI eller AI forbi spilleren): båndpasset støy som glir fra høy til lav tone
+   og panoreres fra den ene siden til den andre, sterkere med relativ fart */
+function passS(S,x,y,rel,side,vx,vy){const k=cl((rel-6)/22,.15,1.2);const ch=shot(S,x,y,.5+.5*k,1,.06);if(!ch)return;const D=ch.n,t=ch.t,f0=1500+2200*k,f1=f0*cl(343/(343+rel*2.2),.45,.85);
+ N(S,D,{t,f:f0,f2:f1,q:1.6,d:.5+.15*k,v:.75*k+.2,at:.07,hold:.03});N(S,D,{t,ft:'lowpass',f:700,f2:220,d:.45,v:.45*k,at:.05,brown:true});
+ O(S,D,{t,type:'sawtooth',f:150+90*k,f2:(150+90*k)*cl(343/(343+rel*2.5),.5,.9),d:.38,v:.08*k,lp:900,at:.05})}
 function whooshS(S,x,y,k,pan){k=cl(k==null?1:k,.2,1.5);const ch=shot(S,x,y,.55*k,.9,.1);if(!ch)return;const D=ch.n,t=ch.t;
  N(S,D,{t,f:2600,f2:500,sd:.45,q:1.1,d:.55,v:.7,at:.12});N(S,D,{t,ft:'lowpass',f:900,f2:200,d:.5,v:.5,at:.1,brown:true});O(S,D,{t,f:220,f2:110,d:.4,v:.12,at:.1})}
-function nitroS(S,x,y){const ch=shot(S,x,y,.8,1.4,.25);if(!ch)return;const D=ch.n,t=ch.t;
- O(S,D,{t,f:90,f2:38,d:.45,v:.9});N(S,D,{t,ft:'lowpass',f:1800,f2:300,d:.5,v:.85,brown:true,at:.005});N(S,D,{t,ft:'highpass',f:2500,d:1,v:.35,at:.02,hold:.25});N(S,D,{t,f:600,f2:2400,sd:.3,q:.8,d:.5,v:.4,at:.05})}
+function nitroS(S,x,y){const ch=shot(S,x,y,.95,1.8,.25);if(!ch)return;const D=ch.n,t=ch.t;
+ O(S,D,{t,f:90,f2:38,d:.45,v:.9});O(S,D,{t,f:58,f2:30,d:1.1,v:.85,at:.01,hold:.25});N(S,D,{t:t+.03,ft:'lowpass',f:260,f2:120,d:1.3,v:.7,brown:true,at:.05,hold:.3});N(S,D,{t,ft:'lowpass',f:1800,f2:300,d:.5,v:.85,brown:true,at:.005});N(S,D,{t,ft:'highpass',f:2500,d:1,v:.35,at:.02,hold:.25});N(S,D,{t,f:600,f2:2400,sd:.3,q:.8,d:.5,v:.4,at:.05})}
 function landS(S,x,y,k){k=cl(k==null?.6:k,.1,1.5);const ch=shot(S,x,y,.5+.5*k,.8,.1);if(!ch)return;const D=ch.n,t=ch.t;
  O(S,D,{t,f:85,f2:34,d:.28+.2*k,v:1});N(S,D,{t,ft:'lowpass',f:500,d:.22,v:.7,brown:true});O(S,D,{t:t+.04,type:'triangle',f:180,f2:120,d:.25,v:.2*k,vib:14,vd:10});N(S,D,{t,f:1800,q:2,d:.05,v:.2*k});
  if(k>.7)for(let i=0;i<3;i++)N(S,D,{t:t+.02+R()*.15,f:2200+R()*2000,q:4,d:.03,v:.15})}
@@ -635,12 +645,12 @@ function onEvent(e){if(!ready||!e||!e.type)return;const P=W.player,pv=P&&P.veh;
    // perfekt start (egen regel hvis ingen sender perfect_start): gass inne ved GO, trykket inn ≤ 1,1 s før (på siste lys)
    gotPS=false;if(pv&&!pv.startZone){const thr=Math.max(+pv.throttle||0,W.input&&+W.input.throttle||0);psCheck={at:S.ac.currentTime+.12,ok:thr>.5&&thrOnT>0&&thrOnT<=1.1}}break}
   case'perfect_start':case'launch':if(!e.veh||isPl(e.veh)){if(e.veh)WD.st.chirp=.25;if(e.type==='launch'&&!(e.perfect||(e.extra&&e.extra.perfect)||(+e.quality||0)>=.8))break;gotPS=true;psCheck=null;doPerfect()}break;
-  case'overtake':if(isPl(e.veh)){whooshS(S,e.other?e.other.x:e.x,e.other?e.other.y:e.y,.9);stingS(S,'overtake');if(CR.level>.2)cheer(S,e.x,e.y,.4)}else if(isPl(e.other))whooshS(S,e.veh?e.veh.x:e.x,e.veh?e.veh.y:e.y,.5);break;
+  case'overtake':if(isPl(e.veh)){if(!(e.other&&W.t-(e.other._apT||-9)<1.5))whooshS(S,e.other?e.other.x:e.x,e.other?e.other.y:e.y,.9);stingS(S,'overtake');if(CR.level>.2)cheer(S,e.x,e.y,.4)}else if(isPl(e.other))whooshS(S,e.veh?e.veh.x:e.x,e.veh?e.veh.y:e.y,.5);break;
   case'near_miss':if(isPl(e.veh)||isPl(e.other)){const o=isPl(e.veh)?e.other:e.veh;whooshS(S,o?o.x:e.x,o?o.y:e.y,1.1)}break;
   case'nitro_on':{const v=e.veh||pv;if(v&&worldOn())nitroS(S,v.x,v.y);break}
   case'jump':if(isPl(e.veh))whooshS(S,e.veh.x,e.veh.y,.5);break;
   case'land':{const v=e.veh;sawLand=true;landS(S,v?v.x:e.x,v?v.y:e.y,e.imp==null?.6:(e.imp>2?cl(e.imp/12,0,1.5):e.imp));break}
-  case'crash':{const imp=+e.imp||0;if(imp>15000&&S){S.duckT=Math.max(S.duckT,.6)}break}
+  case'crash':{const imp=+e.imp||0;if(S&&(isPl(e.ent)||isPl(e.other)||isPl(e.veh))&&imp>9000)duckMus(S,cl(.25+imp/40000,.3,.6),.62);break}
   case'lap':if(isPl(e.veh)){const T=W.track,last=T&&T.laps&&e.n===T.laps;if(S.ac.currentTime-uiLapT>.5)stingS(S,last?'lastlap':'lap');if(last){if(!musicManual)MU.target=Math.max(MU.target,.9);if(CR)CR.boost=Math.max(CR.boost,.4)}}break;
   case'finish':if(isPl(e.veh))doFinish(e.pos||(e.extra&&e.extra.pos)||1);break;
   case'podium':doFanfare();break;
@@ -664,7 +674,7 @@ function frame(dt){if(!live())return;const ac=S.ac;if(ac.state!=='running')retur
  // sakte film: verden blir dempet og mørkere
  const ts=E.ts==null?1:E.ts;S.wLP.frequency.setTargetAtTime(Math.min(SCN[S.scene].lp,ts>.95?20000:500+19500*Math.pow(cl(ts,0,1),2.2)),t,.08);
  // ducking: krasj og eksplosjoner trykker musikken og litt av motoren ned
- S.duckT=Math.max(0,S.duckT-dt);const crashDuck=S.duckT>0?.35:1;
+ S.duckT=Math.max(0,S.duckT-dt);const crashDuck=S.duckT>0?(S.duckK||.6):1;S.duckS=(S.duckS||0)+(S.duckT>0?dt:0);
  // spilleren (bare i løp; i menyene finnes det biler, men de skal ikke høres)
  const engOn=SCN[S.scene].e>0,P=W.player,pv=engOn&&inRaceWorld()&&P&&P.mode!=='foot'?P.veh:null;let engLoud=0;
  if(pv&&!pv.wrecked&&!pv._dead&&(pv.engine==null||pv.engine>0||pv.engineOn)){const d=vData(pv);gTick(PE.g,true,0);updPE(S,PE,d,dt);engLoud=.4+.6*cl(d.thr,0,1);
@@ -674,7 +684,7 @@ function frame(dt){if(!live())return;const ac=S.ac;if(ac.state!=='running')retur
   const ws=isN(pv.wheelspin)?pv.wheelspin:(d.gear>0&&d.thr>.6&&spd<14?cl((d.slip-.25)*2,0,1):0);
   WD.on=true;gTick(WD.gt,true,0);updWorld(S,WD,{slip:d.slip,drift:isN(pv.driftAng)?pv.driftAng:(pv.drift||0),speed:spd,thr:d.thr,surf,air,wheelspin:ws},dt)}
  else{if(PE.tgt>0){PE.out.gain.setTargetAtTime(0,t,.15);PE.tgt=0}if(WD.on){updWorld(S,WD,{slip:0,speed:0,thr:0},dt);WD.on=false}}
- S.musDuck.gain.setTargetAtTime(crashDuck*(1-.22*engLoud),t,S.duckT>0?.02:.35);S.engDuck.gain.setTargetAtTime(S.duckT>.3?.7:1,t,.05);
+ S.musDuck.gain.setTargetAtTime(crashDuck*(1-.1*engLoud),t,S.duckT>0?.03:.25);S.engDuck.gain.setTargetAtTime(S.duckT>.2?.8:1,t,.05);
  // AI-motorer: de nærmeste racerbilene (antall etter kvalitet). I racingbygget bare W.racers.
  const cand=[];const L=!engOn?[]:W.raceUI?(inRaceWorld()?(W.racers||[]):[]):(W.vehicles||[]),cam=W.cam||{x:0,y:0};
  for(let i=0;i<L.length;i++){const v=L[i];if(!v||v===pv||v.wrecked||v._dead||!isN(v.x))continue;const h=H.get(v);const act=(h&&W.t-h.t<.6)||v.car||v.racer||(v.driver&&v.driver!=='player');if(!act)continue;if(v.engine!=null&&v.engine<=0&&!v.car)continue;
@@ -682,6 +692,10 @@ function frame(dt){if(!live())return;const ac=S.ac;if(ac.state!=='running')retur
  cand.sort((a,b)=>a._audD-b._audD);if(cand.length>nAV)cand.length=nAV;
  for(const a of AV)if(a.veh&&cand.indexOf(a.veh)<0)offAV(S,a);
  for(const v of cand){let a=AV.find(x=>x.veh===v);if(!a){for(let i=0;i<nAV;i++)if(!AV[i].veh){a=AV[i];break}if(!a)continue;a.veh=v}gTick(a.gt,true,0);updAV(S,a,v,vData(v))}
+ // FIKS2-FX: Doppler-sus når en bil passerer tett forbi spilleren (eller spilleren forbi den)
+ if(pv&&!pv._dead){let pvv=null;try{pvv=pv.body?pv.body.getLinearVelocity():null}catch(_){}if(pvv)for(let i=0;i<L.length;i++){const v=L[i];if(!v||v===pv||v._dead||!isN(v.x))continue;const rx=v.x-pv.x,ry=v.y-pv.y,d=Math.hypot(rx,ry);if(d>22){v._apC=null;continue}
+  let vv=null;try{vv=v.body?v.body.getLinearVelocity():null}catch(_){}if(!vv)continue;const ux=vv.x-pvv.x,uy=vv.y-pvv.y,rel=Math.hypot(ux,uy),cl0=(rx*ux+ry*uy)/(d||1);
+  if(v._apC!=null&&v._apC<0&&cl0>=0&&d<10&&rel>7&&W.t-(v._apT||-9)>1.2){v._apT=W.t;S.passN=(S.passN||0)+1;passS(S,v.x,v.y,rel)}v._apC=cl0}}
  // dekk og skraping fra andre biler
  updReqs(S,WD);
  // publikum
@@ -709,7 +723,7 @@ const api={
  tire(x,y,slip){if(!isN(x)||!isN(y)||!worldOn())return;const pv=W.player&&W.player.veh;if(pv&&Math.abs(pv.x-x)<2.5&&Math.abs(pv.y-y)<2.5)return;const v=cl(((+slip||0)-.12)*1.4,0,1);if(v>0)tireN=pushReq(tireReq,tireN,x,y,v)},
  scrape(x,y,intensity){if(!isN(x)||!isN(y)||!worldOn())return;const v=cl(+intensity||0,0,1);if(v>.02)scrN=pushReq(scrReq,scrN,x,y,v)},
  play(name,x,y){if(!live())return;if(!worldOn()&&name!=='beep'&&name!=='go')return;switch(name){
-  case'whoosh':return whooshS(S,x,y,1);case'nitro':return nitroS(S,x,y);case'land':return landS(S,x,y,.7);case'firework':case'fireworks':return fireworkS(S,x,y,0);
+  case'whoosh':return whooshS(S,x,y,1);case'pass':case'passering':return passS(S,x,y,26);case'nitro':return nitroS(S,x,y);case'land':return landS(S,x,y,.7);case'firework':case'fireworks':return fireworkS(S,x,y,0);
   case'cheer':return cheer(S,x,y,1);case'beep':return countdownS(S,1);case'go':return countdownS(S,0);
   case'cone':case'kjegle':return crashS(S,.6,x,y,'cone');case'tirestack':case'dekk':return crashS(S,.6,x,y,'tire');case'barrier':case'betong':return crashS(S,.6,x,y,'stone');case'gjerde':case'fence':return crashS(S,.6,x,y,'fence');case'wood':case'tre':return crashS(S,.35,x,y,'wood');case'clank':return crashS(S,.3,x,y,'metal');
   case'pop':case'backfire':return pop(S,PE,.8,0)}
@@ -727,6 +741,7 @@ const api={
  pause(on){forcePause=on?true:null;if(ready)sceneTick(0)},
  fireworks(x,y,n){if(!live())return;n=n||5;for(let i=0;i<n;i++)fireworkS(S,(x==null?W.cam.x:x)+(R()-.5)*30,(y==null?W.cam.y:y)+(R()-.5)*30,i*.45+R()*.3)},
  whoosh(x,y,k){if(live())whooshS(S,x,y,k)},
+ pass(x,y,rel){if(live())passS(S,x,y,isN(rel)?rel:26)}, // FIKS2-FX: Doppler-sus når en bil passerer (rel = relativ fart m/s)
  sting(kind){if(!live())return;if(kind==='win'||kind==='finish'||kind==='lose'){doFinish(kind==='win'?1:kind==='finish'?2:5);return}stingS(S,kind)},
  setVolume(bus,v){if(typeof bus==='number'){sfxMul=cl(bus,0,1.5);if(isN(v))musMul=cl(v/.7,0,1.6);LSET('mul',[sfxMul,musMul]);if(ready)applyVol(S);return}const k=BUSALIAS[bus]||bus;if(!(k in VOL))return;VOL[k]=cl(+v||0,0,1.5);LSET('vol_'+k,VOL[k]);if(ready)applyVol(S)},
  getVolume(bus){const k=BUSALIAS[bus]||bus;return VOL[k]},

@@ -268,7 +268,7 @@ const _ex1=[{x:0,y:0}],_ex2=[{x:0,y:0},{x:0,y:0}];
 function exhaustsOf(veh){if(veh.exhausts&&veh.exhausts.length)return veh.exhausts;const hl=(veh.len||4.4)/2,hw=(veh.wid||1.9)/2;
  if(veh.car&&veh.car.exhaust===1||veh.len>7){_ex1[0].x=-hl-.05;_ex1[0].y=hw*.5;return _ex1}_ex2[0].x=-hl-.05;_ex2[0].y=-hw*.42;_ex2[1].x=-hl-.05;_ex2[1].y=hw*.42;return _ex2}
 const rockets=[],flashes=[],rings=[],jets=[];let jetN=0;
-function jet(x,y,a,len,wid,kind,alpha){if(jetN>=24)return;let j=jets[jetN];if(!j){j={};jets[jetN]=j}j.x=x;j.y=y;j.a=a;j.l=len;j.w=wid;j.k=kind;j.al=alpha==null?1:alpha;jetN++}
+function jet(x,y,a,len,wid,kind,alpha){if(jetN>=40)return;let j=jets[jetN];if(!j){j={};jets[jetN]=j}j.x=x;j.y=y;j.a=a;j.l=len;j.w=wid;j.k=kind;j.al=alpha==null?1:alpha;jetN++}
 const bfire=[];
 function drawJets(c){if(!jetN&&!bfire.length)return;c.save();c.globalCompositeOperation='lighter';const B=c.getTransform();
  for(let i=0;i<bfire.length;i++){const b=bfire[i];const k=1-b.t/b.d;jet(b.x,b.y,b.a,b.l*(.6+.4*k),b.w,1,k)}
@@ -289,6 +289,16 @@ function burst(r){const n=r.kind===2?90:70,sp0=r.kind===1?9:12;flashes.push({x:r
 function autoDust(dt){if(dt<=0||!W.groundAt)return;const L=W.racers||W.vehicles;for(let i=0;i<L.length&&i<14;i++){const v=L[i];if(!v||!v.body||v._dead||v.wrecked||(v.z||0)>.2||!W.inView(v.x,v.y,8))continue;let sp=0;try{const lv=v.body.getLinearVelocity();sp=Math.hypot(lv.x,lv.y)}catch(_){continue}
   if(sp<5||R()>dt*Math.min(14,sp*.5))continue;const g=W.groundAt(v.x,v.y);if(g!=='grass'&&g!=='lot')continue;const a=v.a||0,s=R()<.5?-1:1,bx=v.x-Math.cos(a)*(v.len||4.4)*.4-Math.sin(a)*(v.wid||1.9)*.4*s,by=v.y-Math.sin(a)*(v.len||4.4)*.4+Math.cos(a)*(v.wid||1.9)*.4*s;
   W.fx.gravel(bx,by,-Math.cos(a)*sp*.15,-Math.sin(a)*sp*.15,g==='grass'?2:4)}}
+/* FIKS2-FX: ved høy fart – svake dekkspor når bilen ligger i en sving (lett skrens), gnister fra understellet over ~165 km/t og mer med nitro */
+function speedFx(dt){if(dt<=0||!W.racers||!W.racers.length)return;const P=W.player;let n=0;
+ for(const v of W.racers){if(!v||v._dead||!v.body||v.wrecked||(v.z||0)>.15||v.inWater)continue;if(!W.inView(v.x,v.y,6))continue;if(++n>8)break;let vx=0,vy=0;try{const lv=v.body.getLinearVelocity();vx=lv.x;vy=lv.y}catch(_){continue}
+  const sp=Math.hypot(vx,vy);if(sp<28){v._hsW=null;continue}const a=v.a||0,co=Math.cos(a),si=Math.sin(a),lat=Math.abs(-si*vx+co*vy),len=v.len||4.4,wid=v.wid||1.9;
+  // dekkspor: sideglidning > ~1 m/s i fart gir et svakt gummispor fra bakhjulene
+  const tk=cl((lat-.8)/3,0,1)*cl((sp-28)/20,0,1);const W0=v._hsW||(v._hsW=[null,null]);
+  for(let s2=0;s2<2;s2++){const sd=s2?1:-1,x=v.x-co*len*.32-si*sd*wid*.42,y=v.y-si*len*.32+co*sd*wid*.42,o=W0[s2];if(tk>.05&&o&&(x-o.x)*(x-o.x)+(y-o.y)*(y-o.y)<9)skid(o.x,o.y,x,y,.2,.07+.16*tk);W0[s2]={x,y}}
+  // gnister fra understellet (bunnplata tar asfalten i dumper/skjøter), mest med nitro
+  const sk=cl((sp-44)/14,0,1)+(v.nitroOn&&sp>30?.6:0);if(sk>0&&R()<dt*(1.2+sk*5)*(v===(P&&P.veh)?1.4:.6)){const x=v.x-co*len*(.1+R()*.35)+gauss()*.3,y=v.y-si*len*(.1+R()*.35)+gauss()*.3;
+   for(let i=0;i<3+((sk*5)|0);i++){const s3=(.45+R()*.5)*sp;emit(T_SPARK,x,y,.08,vx*.25-co*s3*.35+gauss()*3,vy*.25-si*s3*.35+gauss()*3,.6+R()*1.5,.18+R()*.3,.04,0,0,1)}}}}
 function updFlashes(dt){for(let i=bfire.length-1;i>=0;i--){const b=bfire[i];b.t+=dt;if(b.t>b.d)bfire.splice(i,1)}for(let i=flashes.length-1;i>=0;i--){const f=flashes[i];f.t+=dt;if(f.t>f.d){flashes.splice(i,1);continue}const k=1-f.t/f.d;
   let x=f.x,y=f.y;if(f.z){x+= (x-W.cam.x)*f.z*W.PERS;y+=(y-W.cam.y)*f.z*W.PERS}W.light(x,y,f.r*(.6+.4*k),f.c,1.3*k,{bloom:1,day:.9,flare:f.flare?f.flare*k:.4*k})}
  for(let i=rings.length-1;i>=0;i--){const g=rings[i];g.t+=dt;if(g.t>g.d)rings.splice(i,1)}}
@@ -349,9 +359,10 @@ W.fx={
   for(let i=0;i<cnt;i++)emit(T_TSM,x+gauss()*.35,y+gauss()*.35,.15+R()*.3,gauss()*1.2,gauss()*1.2,.15+R()*.25,3.5+R()*4.5,.45+R()*.35,.55+R()*.55,sh,.26+R()*.12)},
  nitro(veh,k){if(!veh||!ok(veh.x)||!ok(veh.y)||veh._nitF===FXS.frame)return;veh._nitF=FXS.frame;k=k==null?1:cl(+k,0,1.5);const a=veh.a||0,co=Math.cos(a),si=Math.sin(a),hl=(veh.len||4.4)/2,hw=(veh.wid||1.9)/2,ex=exhaustsOf(veh);
   let vx=0,vy=0;try{if(veh.body){const lv=veh.body.getLinearVelocity();vx=lv.x;vy=lv.y}}catch(_){}
-  W.light(veh.x-co*(hl+1),veh.y-si*(hl+1),7*k,'#4f9dff',.8*k,{bloom:.6,day:.7,flare:.25*k});
-  if(!inV(veh.x,veh.y,12))return;const fl=.8+.2*Math.sin(W.t*60);
-  for(const e of ex){const wx=veh.x+co*e.x-si*e.y,wy=veh.y+si*e.x+co*e.y,n=2+((R()*2)|0);jet(wx,wy,a+Math.PI+gauss()*.05,(1.6+R()*.9)*k,.28*Math.min(1.2,k),0,1);
+  W.light(veh.x-co*(hl+1.5),veh.y-si*(hl+1.5),9*k,'#4f9dff',.95*k,{bloom:.8,day:.9,flare:.35*k});
+  if(!inV(veh.x,veh.y,12))return;const fl=.8+.2*Math.sin(W.t*60),zb=cl(7.5/(W.cam.z||7.5),1,1.9),sp0=Math.hypot(vx,vy),kl=k*zb*(1+cl(sp0/60,0,.6));
+  // FIKS2-FX: lengre og bredere stråle (skaleres når kameraet zoomer ut i fart), hvit kjerne og blå glorie
+  for(const e of ex){const wx=veh.x+co*e.x-si*e.y,wy=veh.y+si*e.x+co*e.y,n=2+((R()*2)|0);jet(wx,wy,a+Math.PI+gauss()*.05,(2.6+R()*1.3)*kl,.36*Math.min(1.3,k)*Math.sqrt(zb),0,1);jet(wx,wy,a+Math.PI+gauss()*.12,(1.3+R()*.7)*kl,.62*Math.min(1.3,k)*Math.sqrt(zb),0,.45);
    for(let i=0;i<n;i++){const sp=9+R()*8;emit(T_NIT,wx-co*.1,wy-si*.1,.35,vx-co*sp+gauss()*.8,vy-si*sp+gauss()*.8,0,.07+R()*.09,(.14+R()*.12)*k*fl,1.6,0,.6)}
    if(R()<.7)emit(T_FLAME,wx-co*.5,wy-si*.5,.4,vx-co*7+gauss(),vy-si*7+gauss(),.5,.12+R()*.1,.2*k,-.3,0,.5);
    if(R()<.15)emit(T_SPARK,wx,wy,.3,vx-co*(10+R()*8)+gauss()*3,vy-si*(10+R()*8)+gauss()*3,1+R()*2,.25,.05,0,0,1)}
@@ -375,6 +386,7 @@ W.fx={
  tireBits(x,y,dx,dy,n){if(!inV(x,y,15))return;n=cl(n==null?5:n|0,0,20);dx=+dx||0;dy=+dy||0;const c1=palette('#1c1c1c'),c2=palette('#2e2e2e');for(let i=0;i<n;i++){const a=R()*TAU,sp=1+R()*4;emit(T_DEBRIS,x,y,.3,dx*.5+Math.cos(a)*sp,dy*.5+Math.sin(a)*sp,1+R()*3,4,.06+R()*.1,0,i&1?c1:c2,1)}},
  flash(x,y,r,col,d){if(ok(x)&&ok(y))flashes.push({x,y,t:0,d:d||.12,r:r||8,c:col||'#ffffff'})},
  ambient(){return ambient()},
+ _dark(){return FXS.dark},
  _lightSpr:lightSpr,
  _drawTireSmoke(c){drawTireSmoke(c)},
  wind:FXS.wind,
@@ -646,7 +658,7 @@ W.mods.push({name:'fx',order:10,
   const w0=W.weather||{};W.weather={rain:0,wet:0,target:0,auto:!!(W.settings&&W.settings.rain),_hr:Math.floor(W.clock)};
   lampSpots=(W.propSpots||[]).filter(s=>s.type==='lykt');lampChk=0;
   if(W.explode===_coreExplode)W.explode=function(x,y,power){W.event('explosion',x,y,(power||1)*8,{power:power||1});W.fx.explosion(x,y,power);W.sfx.explosion(x,y,power)}},
- update(dt){FXS.frame++;updWind();updWeather(dt);updFires(dt);updBooms(dt);try{onEvents();updRockets(dt);updFlashes(dt);autoDust(dt)}catch(e){console.error(e)}updParts(dt);for(let i=puddles.length-1;i>=0;i--){const p=puddles[i];p.life-=dt*(W.weather&&W.weather.rain>.2?.2:1);if(p.life<=0)puddles.splice(i,1)}
+ update(dt){FXS.frame++;updWind();updWeather(dt);updFires(dt);updBooms(dt);try{onEvents();updRockets(dt);updFlashes(dt);autoDust(dt);speedFx(dt)}catch(e){console.error(e)}updParts(dt);for(let i=puddles.length-1;i>=0;i--){const p=puddles[i];p.life-=dt*(W.weather&&W.weather.rain>.2?.2:1);if(p.life<=0)puddles.splice(i,1)}
   fadeDecals(dt);lampFallback();try{updAudio(dt)}catch(e){console.warn('fx audio',e)}},
  contact(info){if(W.spawnVehicle||info.sensor)return;const a=info.a,b=info.b;if((a&&a.kind==='building')||(b&&b.kind==='building')){if(info.imp>.6){W.sfx.crash(info.imp*500,info.x,info.y,'stone');W.fx.dust(info.x,info.y,3)}}},
  drawDecal(c){drawDecals(c)},

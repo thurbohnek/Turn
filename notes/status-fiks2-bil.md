@@ -1,0 +1,8 @@
+# Status FIKS2-BIL
+- 06:06 Startet. Leser racers.js/vehicles.js, qa2-rapport. Originaler i out/fiks2bil_orig/.
+- 06:08 P1-A nitro-hysterese ferdig (racers.js nitroUpdate): holdt 20 s med tom tank → 1 nitro_on (før 2,4/s). Test tools/t_fiks2bil_nitro.py. Neste: fart/girkasse, så feltbalanse.
+- 06:14 P2 krasjmat: årsak funnet (se rapport); dekk-rekvisitter sender nå crash('dekk'), fallback betong. Balanse: Bolt dukker opp 2× i feltet (race.js-rotasjon hopper over Trofast), solo-tempo Bolt −2,7 % rundetid vs Spire, og utjevningen (kun motorkraft) treffer ikke svingfart. Måler tempotabell for alle biler.
+- 06:33 FUNN fart: momenttaket (Fcap) bandt nesten alltid → effekt, nitro og AI-utjevning (powerMul) virket nesten ikke (Falk 530 kW bare 6 % raskere enn Spire; nitro −0,07 s på 60→150). Fiks: tqX-modell (effektbegrenset over 80 % av hvert gir), Fcap skaleres med nitro/turbo/powerMul, direkte nitro-dytt 2,6 m/s² og slipstrøm-dytt 1,8 m/s² + 8 % høyere fartstak. Spire 60→200: 11,95 → 5,6 s. Måler ny tempotabell.
+- 06:46 AI-stabilitet: på de nye banene (FIKS2-LØP) spant bakhjulsbilene ut i 80 m-svingene og ble satt tilbake 3–5 ganger per løp (også med gammel fysikk). Fiks: antispinn etter friksjonssirkelen, brems etter faktisk fart i sladd, tidligere bremsing (aiBrakeK .72), stabilitetshjelp for AI. Nå 0 resets, Hammer/Sabel/Kaze/Spire/Bolt innen ±4 %. Måler tempotabell lv0/lv3.
+- 06:57 Lederens to punkter: W.offRoad i surfUpdate (ferdig), Elvekaia-kø: bremsesone-regel (ingen forbikjøring, lengre avstand, tidligere ttc-brems). AI-AI-krasj første 15 s 0,7→0,2–0,3. aiBase .97→1,0, gummistrikk bremser ledere mindre. Karriere C1 (Elvekaia): spiller pall 11/12, vinnere Kaze 7 / DU 5.
+- 07:05 FERDIG. Rapport i notes/fiks2-bil-rapport.md.

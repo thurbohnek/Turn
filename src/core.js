@@ -60,21 +60,57 @@ W.gen=function(){W.rng=E.seed(20261122);const B=W.B,N=W.N,RW=W.RW;W.blocks=[];W.
   '6,5':'fabrikk','7,5':'matfabrikk','8,5':'gruve','6,6':'lager','7,6':'stalverk','8,6':'fabrikk','6,7':'varehus','7,7':'lager','8,7':'raffineri','6,8':'fabrikk','7,8':'raffineri','8,8':'kraftverk'};
  for(let by=0;by<N;by++)for(let bx=0;bx<N;bx++){const x0=bx*B+RW/2,y0=by*B+RW/2,x1=(bx+1)*B-RW/2,y1=(by+1)*B-RW/2,d=W.districtOf(bx,by);
   const blk={bx,by,x0,y0,x1,y1,ix0:x0+W.SW,iy0:y0+W.SW,ix1:x1-W.SW,iy1:y1-W.SW,d,special:special[bx+','+by]||null,idx:W.blocks.length};W.blocks.push(blk);W.fillBlock(blk)}
- W.buildBridges();W.buildWalls();W.buildSidewalkGraph();W.buildPhysics()};
+ W.buildBridges();W.buildHighway();W.buildWalls();W.buildSidewalkGraph();W.buildPhysics()};
 /* Elv (rad W.RIVER) med broer der nord–sør-veiene krysser. Seksjoner kan ødelegges (s.broken=true). */
 W.buildBridges=function(){const B=W.B,RW=W.RW,SW=W.SW,r=W.RIVER;W.river={y0:r*B+RW/2+SW,y1:(r+1)*B-RW/2-SW};W.bridges=[];
  for(let i=0;i<=W.N;i++){const x=i*B,hw=RW/2+SW,y0=W.river.y0,y1=W.river.y1,n=5,secs=[];for(let k=0;k<n;k++)secs.push({y0:y0+(y1-y0)*k/n,y1:y0+(y1-y0)*(k+1)/n,hp:900,maxhp:900,broken:false,crack:0});
   W.bridges.push({i,x,x0:x-hw,x1:x+hw,y0,y1,secs,nodeA:W.nodes[r*(W.N+1)+i].id,nodeB:W.nodes[(r+1)*(W.N+1)+i].id})}};
+/* Ringveien: motorvei rundt hele byen (senterlinje W.HW_OFF utenfor ytterveiene), store svinger (r 80) i hjørnene, tilkoblinger fra hver ytre node 1–8,
+   og egne broer over elva. Brukes av løpsbanene (lange strekk, store svinger) og er åpen i byversjonen. */
+W.HW_OFF=45;W.WALL=115;
+W.buildHighway=function(){const O=W.HW_OFF,S=W.SIZE,r=80,w=12,B=W.B,a=-O,b=S+O,segs=[],arcs=[],con=[];
+ segs.push({x0:a+r,y0:a,x1:b-r,y1:a,w},{x0:b,y0:a+r,x1:b,y1:b-r,w},{x0:b-r,y0:b,x1:a+r,y1:b,w},{x0:a,y0:b-r,x1:a,y1:a+r,w});
+ arcs.push({cx:a+r,cy:a+r,r,a0:Math.PI,a1:Math.PI*1.5,w},{cx:b-r,cy:a+r,r,a0:-Math.PI/2,a1:0,w},{cx:b-r,cy:b-r,r,a0:0,a1:Math.PI/2,w},{cx:a+r,cy:b-r,r,a0:Math.PI/2,a1:Math.PI,w});
+ for(let i=1;i<W.N;i++){const q=i*B;con.push({x0:q,y0:a,x1:q,y1:0,w:W.RW},{x0:q,y0:S,x1:q,y1:b,w:W.RW},{x0:a,y0:q,x1:0,y1:q,w:W.RW},{x0:S,y0:q,x1:b,y1:q,w:W.RW})}
+ W.highway={off:O,w,r,segs,arcs,con,a,b}};
+W.onHighway=function(x,y){const H=W.highway;if(!H)return false;const a=H.a,b=H.b,hw=H.w/2+.5;if(x>-4.5&&x<W.SIZE+4.5&&y>-4.5&&y<W.SIZE+4.5)return false;
+ if(x<a-hw-1||x>b+hw+1||y<a-hw-1||y>b+hw+1)return false;
+ for(const s of H.segs){if(s.y0===s.y1){if(Math.abs(y-s.y0)<hw&&x>=Math.min(s.x0,s.x1)-.5&&x<=Math.max(s.x0,s.x1)+.5)return true}else if(Math.abs(x-s.x0)<hw&&y>=Math.min(s.y0,s.y1)-.5&&y<=Math.max(s.y0,s.y1)+.5)return true}
+ for(const c of H.arcs){const d=Math.hypot(x-c.cx,y-c.cy);if(Math.abs(d-c.r)<hw){const f=Math.atan2(y-c.cy,x-c.cx);let u=f;while(u<c.a0-1e-6)u+=Math.PI*2;if(u<=c.a1+1e-6)return true}}
+ for(const s of H.con){const h2=s.w/2+.5;if(s.x0===s.x1){if(Math.abs(x-s.x0)<h2&&y>=Math.min(s.y0,s.y1)-.5&&y<=Math.max(s.y0,s.y1)+.5)return true}else if(Math.abs(y-s.y0)<h2&&x>=Math.min(s.x0,s.x1)-.5&&x<=Math.max(s.x0,s.x1)+.5)return true}
+ return false};
+/* Utenfor byen: gress med mindre man er på Ringveien eller på løpsbanens egen asfalt (W.trackRoad settes av race.js). */
+W.offRoad=function(x,y){if(x>-5&&x<W.SIZE+5&&y>-5&&y<W.SIZE+5)return false;if(W.onHighway(x,y))return false;if(W.trackRoad&&W.trackRoad(x,y))return false;return true};
+W.drawHighway=function(c){const H=W.highway;if(!H)return;const v=W.cam.view,pad=14;if(v.x0>-6&&v.x1<W.SIZE+6&&v.y0>-6&&v.y1<W.SIZE+6)return;
+ const vis=(x0,y0,x1,y1)=>Math.max(x0,x1)>v.x0-pad&&Math.min(x0,x1)<v.x1+pad&&Math.max(y0,y1)>v.y0-pad&&Math.min(y0,y1)<v.y1+pad;
+ const R=W.river,path=(w,col,dash)=>{c.strokeStyle=col;c.lineWidth=w;c.setLineDash(dash||[]);c.beginPath();
+   for(const s of H.segs)if(vis(s.x0,s.y0,s.x1,s.y1)){c.moveTo(s.x0,s.y0);c.lineTo(s.x1,s.y1)}
+   for(const a of H.arcs)if(vis(a.cx-a.r,a.cy-a.r,a.cx+a.r,a.cy+a.r)){c.moveTo(a.cx+Math.cos(a.a0)*a.r,a.cy+Math.sin(a.a0)*a.r);c.arc(a.cx,a.cy,a.r,a.a0,a.a1)}c.stroke();c.setLineDash([])};
+ c.lineCap='butt';
+ // skulder, asfalt, tilkoblinger
+ path(H.w+3,'#565b52');
+ c.strokeStyle='#34373d';c.lineWidth=W.RW;c.beginPath();for(const s of H.con)if(vis(s.x0,s.y0,s.x1,s.y1)){c.moveTo(s.x0,s.y0);c.lineTo(s.x1,s.y1)}c.stroke();
+ path(H.w,'#34373d');
+ // broer over elva (dekke + rekkverk)
+ if(R)for(const x of[H.a,H.b]){if(!vis(x-8,R.y0,x+8,R.y1))continue;c.fillStyle='rgba(0,0,0,.28)';c.fillRect(x-H.w/2-1+1.2,R.y0,H.w+2,R.y1-R.y0);c.fillStyle='#8d8b86';c.fillRect(x-H.w/2-1,R.y0-.5,H.w+2,R.y1-R.y0+1);c.fillStyle='#3a3d43';c.fillRect(x-H.w/2,R.y0-.5,H.w,R.y1-R.y0+1);
+  c.fillStyle='#bdb8ae';if(x<0)c.fillRect(x-H.w/2-1.15,R.y0-.5,.35,R.y1-R.y0+1);else c.fillRect(x+H.w/2+.8,R.y0-.5,.35,R.y1-R.y0+1)} // rekkverk bare på yttersiden (banene kan svinge inn på broa fra innsiden)
+ // merking: hvite kantlinjer og stiplede kjørefelt
+ const e=H.w/2-.5;c.strokeStyle='rgba(235,235,235,.7)';c.lineWidth=.2;c.beginPath();
+ for(const s of H.segs)if(vis(s.x0,s.y0,s.x1,s.y1)){const nx=s.y0===s.y1?0:1,ny=s.y0===s.y1?1:0;for(const o of[-e,e]){c.moveTo(s.x0+nx*o,s.y0+ny*o);c.lineTo(s.x1+nx*o,s.y1+ny*o)}}
+ for(const a of H.arcs)if(vis(a.cx-a.r,a.cy-a.r,a.cx+a.r,a.cy+a.r))for(const o of[-e,e]){c.moveTo(a.cx+Math.cos(a.a0)*(a.r+o),a.cy+Math.sin(a.a0)*(a.r+o));c.arc(a.cx,a.cy,a.r+o,a.a0,a.a1)}c.stroke();
+ path(.18,'rgba(240,220,120,.75)',[3,3])};
 /* Murer: steinmurer rundt gårder, betongmurer rundt industri, lave murer rundt parker. Spots {type:'mur',x0,y0,x1,y1,mat,h}. */
 W.buildWalls=function(){for(const k of W.blocks){const mat=k.d==='industry'?'betong':k.d==='farm'?'stein':k.d==='park'?'tegl':null;if(!mat)continue;const o=.4,x0=k.ix0+o,y0=k.iy0+o,x1=k.ix1-o,y1=k.iy1-o,h=mat==='betong'?2.6:mat==='stein'?1.2:1,g=8;
   const seg=(ax,ay,bx,by)=>W.propSpots.push({type:'mur',x0:ax,y0:ay,x1:bx,y1:by,mat,h,thick:mat==='betong'?.5:.7});
   const mx=(x0+x1)/2,my=(y0+y1)/2;seg(x0,y0,mx-g/2,y0);seg(mx+g/2,y0,x1,y0);seg(x0,y1,mx-g/2,y1);seg(mx+g/2,y1,x1,y1);seg(x0,y0,x0,my-g/2);seg(x0,my+g/2,x0,y1);seg(x1,y0,x1,my-g/2);seg(x1,my+g/2,x1,y1)}};
 /* Underlag: 'water' | 'bridge' | 'road' | 'sidewalk' | 'grass' | 'lot'. Moduler kan legge til egne lag (krater osv.) via W.groundHooks. */
 W.groundHooks=[];
+// broene: motorveien og løpsbanens egne biter over elva utenfor byen er bro, ikke vann
+W.groundHooks.push((x,y)=>{const R=W.river;if(!R||y<=R.y0||y>=R.y1||(x>-5&&x<W.SIZE+5))return null;if(W.onHighway(x,y)||(W.trackRoad&&W.trackRoad(x,y)))return 'bridge';return null});
 W.groundAt=function(x,y){for(const h of W.groundHooks){const g=h(x,y);if(g)return g}const R=W.river;if(R&&y>R.y0&&y<R.y1){for(const b of W.bridges){if(x>b.x0&&x<b.x1){for(const s of b.secs)if(y>=s.y0&&y<=s.y1)return s.broken?'water':'bridge'}}return 'water'}
  const k=W.blockAt(x,y);if(!k)return 'road';if(x<k.x0||x>k.x1||y<k.y0||y>k.y1)return 'road';if(x<k.ix0||x>k.ix1||y<k.iy0||y>k.iy1)return 'sidewalk';return k.d==='res'||k.d==='park'||k.d==='forest'||k.d==='farm'?'grass':'lot'};
 W.blockedEdges=new Set();W.blockEdge=(a,b)=>{W.blockedEdges.add(a+'-'+b);W.blockedEdges.add(b+'-'+a)};
-W.drawRiver=function(c){const R=W.river,v=W.cam.view;if(!R||R.y1<v.y0||R.y0>v.y1)return;const x0=Math.max(v.x0,-60),x1=Math.min(v.x1,W.SIZE+60);
+W.drawRiver=function(c){const R=W.river,v=W.cam.view;if(!R||R.y1<v.y0||R.y0>v.y1)return;const x0=Math.max(v.x0,-(W.WALL||60)),x1=Math.min(v.x1,W.SIZE+(W.WALL||60));
  const g=c.createLinearGradient(0,R.y0,0,R.y1);g.addColorStop(0,'#1d4a63');g.addColorStop(.5,'#235a78');g.addColorStop(1,'#1d4a63');c.fillStyle=g;c.fillRect(x0,R.y0,x1-x0,R.y1-R.y0);
  c.strokeStyle='rgba(180,220,255,.18)';c.lineWidth=.25;const t=W.t;for(let k=0;k<9;k++){const yy=R.y0+4+k*(R.y1-R.y0-8)/8;c.beginPath();for(let x=Math.floor(x0/6)*6;x<x1;x+=6){const ph=Math.sin(x*.13+t*1.2+k)*0.6;c.moveTo(x+((t*1.5+k*3)%6),yy+ph);c.lineTo(x+2.5+((t*1.5+k*3)%6),yy+ph)}c.stroke()}
  c.fillStyle='#6d6a64';c.fillRect(x0,R.y0-.6,x1-x0,.6);c.fillRect(x0,R.y1,x1-x0,.6);
@@ -179,8 +215,9 @@ W.buildPhysics=function(){if(W.pl){}W.pl=new PL.World({gravity:PL.Vec2(0,0)});W.
   const va=fa.getBody().getLinearVelocityFromWorldPoint(p),vb=fb.getBody().getLinearVelocityFromWorldPoint(p);
   W.contacts.push({a:A,b:Bb,fa,fb,imp:n,timp:tg,x:p.x,y:p.y,nx:nn.x,ny:nn.y,rvx:va.x-vb.x,rvy:va.y-vb.y})});
  W.pl.on('begin-contact',c=>{const fa=c.getFixtureA(),fb=c.getFixtureB();if(fa.isSensor()||fb.isSensor()){W.contacts.push({sensor:true,a:fa.getBody().getUserData(),b:fb.getBody().getUserData(),fa,fb})}});
- const ground=W.pl.createBody({type:'static'}),S=W.SIZE,m=40;
+ const ground=W.pl.createBody({type:'static'}),S=W.SIZE,m=W.WALL||40;
  for(const [x,y,w,h] of[[-m,-m,S+2*m,4],[-m,S+m-4,S+2*m,4],[-m,-m,4,S+2*m],[S+m-4,-m,4,S+2*m]])ground.createFixture(PL.Box(w/2,h/2,PL.Vec2(x+w/2,y+h/2),0),{friction:.4,filterCategoryBits:W.CAT.STATIC});
+ if(W.highway&&W.river){const R=W.river,H=W.highway,hl=(R.y1-R.y0)/2+.5,my=(R.y0+R.y1)/2;for(const [x,o] of[[H.a,-1],[H.b,1]])ground.createFixture(PL.Box(.18,hl,PL.Vec2(x+o*(H.w/2+1),my),0),{friction:.3,filterCategoryBits:W.CAT.STATIC})}
  for(const b of W.buildings){const body=W.pl.createBody({type:'static',position:PL.Vec2(b.x,b.y)});if(b.round)body.createFixture(PL.Circle(b.w/2),{friction:.5,filterCategoryBits:W.CAT.STATIC});else body.createFixture(PL.Box(b.w/2,b.h/2),{friction:.5,filterCategoryBits:W.CAT.STATIC});body.setUserData(b);b.body=body}};
 W.remove=ent=>{if(ent&&!ent._dead){ent._dead=true;W.killQ.push(ent)}};
 W.flushKills=function(){for(const e of W.killQ){if(e.body){try{W.pl.destroyBody(e.body)}catch(_){ }e.body=null}const L=e.kind==='car'?W.vehicles:e.kind==='person'?W.people:e.kind==='animal'?W.animals:e.kind==='prop'?W.props:null;if(L){const i=L.indexOf(e);if(i>=0)L.splice(i,1)}if(e.onRemoved)e.onRemoved()}W.killQ.length=0};
@@ -330,36 +367,43 @@ W.camDirector={active:false,z:10,x:0,y:0,lx:0,ly:0,pz:1,pzT:0,pzD:0,pzA:1,focusE
  smOk(gap){if(W.t-(this.smT==null?-99:this.smT)<gap)return false;this.smT=W.t;return true}, // sakte film sjeldnere: farten skal ikke stoppe opp hele tida
  focus(ent,t,zoom){this.focusE=ent;this.focusT=t||1.5;this.focusZ=zoom||1.25},
  cinematic(name,o){o=o||{};if(!name||name==='none'){this.cin=null;return}this.cin=Object.assign({name,t:0},o)},
- reset(x,y){this.x=this.lx=x;this.y=this.ly=y;this.cin=null;this.focusE=null;this.focusT=0;this.pzT=0;this.seen=W.t;this.z=this.base()*1.1},
+ reset(x,y){this.x=this.lx=x;this.y=this.ly=y;this.csx=this.csy=null;this.hd=null;this.unlockT=0;this.cin=null;this.focusE=null;this.focusT=0;this.pzT=0;this.seen=W.t;this.z=this.base()*1.1},
  base(){return (W.zoomMul||1)*Math.min(E.W,E.H)/40},
  onEvent(e){const P=W.player,pv=P.veh,mine=e.veh===pv||e.ent===pv;
+  // sakte film og fokus bare på spillerens egne høydepunkter (stor egen krasj, eget hopp, målgang/fotofinish) – og sjelden
   switch(e.type){
-   case 'nitro_on':if(mine){this.punch(.82,.8);this.shake(.2);if(W.render&&W.render.blurBoost)W.render.blurBoost(1.1,.8);if(W.fx.speedLines)W.fx.speedLines(1.4)}break;
+   case 'nitro_on':if(mine&&W.t-(this.nitT==null?-99:this.nitT)>=2&&(pv.nitro==null||pv.nitro>.12)){this.nitT=W.t;this.punch(.84,.7);this.shake(.18);if(W.render&&W.render.blurBoost)W.render.blurBoost(1.1,.8);if(W.fx.speedLines)W.fx.speedLines(1.4)}break;
    case 'crash':{const d=Math.hypot(e.x-this.x,e.y-this.y);if(d>60)break;const m=(e.ent&&e.ent.mass)||1400,dv=(e.imp||0)/m;
-    if(mine||e.other===pv){this.shake(E.clamp(dv/30,.05,.7));if(dv>16&&this.smOk(6)){this.slowmo(.35,.5);this.punch(1.18,.8)}else if(dv>11)this.punch(1.1,.5)}
-    else if(dv>14&&d<40&&W.t-(this.otherT||-99)>8){this.otherT=W.t;this.slowmo(.5,.4);this.focus({x:e.x,y:e.y},.6,1.1)}break}
-   case 'jump':if(mine){if(this.smOk(5))this.slowmo(.6,.55);this.punch(1.12,1)}break;
+    if(mine||e.other===pv){this.shake(E.clamp(dv/30,.05,.7));if(dv>18&&this.smOk(15)){this.slowmo(.4,.45);this.punch(1.14,.7)}else if(dv>11)this.punch(1.08,.45)}
+    else if(dv>14&&d<30)this.shake(E.clamp(dv/80,.04,.15));break}
+   case 'jump':if(mine){const js=pv&&pv.speed?pv.speed():0;if(js>24&&W.t-(this.jmpT==null?-99:this.jmpT)>30&&this.smOk(12)){this.jmpT=W.t;this.slowmo(.62,.45)}this.punch(1.1,.9)}break; // hopp: sakte film bare i stor fart og høyst hvert 30. s
    case 'land':if(mine)this.shake(E.clamp((e.imp||4)/25,.08,.45));break;
-   case 'near_miss':if(mine){if(this.smOk(6))this.slowmo(.6,.3);this.punch(1.06,.5)}break;
+   case 'near_miss':if(mine)this.punch(1.04,.4);break;
    case 'overtake':if(mine)this.punch(.97,.4);break;
-   case 'photo_finish':this.slowmo(.18,1.4);this.punch(1.3,1.6);break;
-   case 'wrecked':if(e.veh===pv){this.slowmo(.3,.8);this.focus(e.veh,1.2,1.3)}else if(e.veh&&W.dist(e.veh.x,e.veh.y,this.x,this.y)<45&&W.t-(this.otherT||-99)>8){this.otherT=W.t;this.slowmo(.5,.5)}break;
+   case 'photo_finish':{const o=e.other;if(e.veh===pv||o===pv){this.slowmo(.2,1.3);this.punch(1.3,1.6)}break}
+   case 'wrecked':if(e.veh===pv&&this.smOk(10)){this.slowmo(.35,.6);this.focus(e.veh,1,1.25)}break;
    case 'explosion':{const d=Math.hypot(e.x-this.x,e.y-this.y);if(d<50)this.shake(E.clamp(.6-d/90,.1,.6));break}}},
  update(rdt){const P=W.player,pv=P.veh;
   for(const e of W.events){if(e.t>this.seen||(e.t===this.seen&&!e._cam)){if(!e._cam){e._cam=1;try{this.onEvent(e)}catch(_){}}}}if(W.events.length)this.seen=W.events[W.events.length-1].t;
   let tx=P.x,ty=P.y,vx=P.vx,vy=P.vy,zt;const base=this.base(),sp=Math.hypot(vx,vy);
-  // fart-zoom: ut med farten (myk), litt ekstra ut ved nitro
-  const nit=pv&&pv.nitroOn?.9:1;this.spdZ=E.damp(this.spdZ,E.clamp(1.2-sp/52,.46,1.2)*nit,sp>this.lastSp?1.1:1.8,rdt);this.lastSp=sp;zt=base*this.spdZ;
-  // framoverblikk i fartsretningen: bilen skyves bakover på skjermen etter fart og retning, innenfor feltet som er fritt for HUD (this.safe, px)
-  const Sf=this.safe||{t:0,b:0,l:0,r:0},zz=zt||1,la=E.clamp(.85-sp*.004,.55,.85),k0=E.clamp((sp-3)/10,0,1);let lx=vx*la*k0,ly=vy*la*k0;
-  // bilens skjermposisjon = midten − (blikk+forskyvning)·z: midtstilles i feltet som er fritt for HUD og holdes innenfor med en margin
-  const bx=-((Sf.l-Sf.r)/2)/zz,by=-((Sf.t-Sf.b)/2)/zz,m=Sf.m==null?60:Sf.m,mT=Sf.t+m,mB=Sf.b+m,mL=Sf.l+m,mR=Sf.r+m;
-  lx=E.clamp(lx+bx,-Math.max(0,(E.W/2-mR)/zz),Math.max(0,(E.W/2-mL)/zz));ly=E.clamp(ly+by,-Math.max(0,(E.H/2-mB)/zz),Math.max(0,(E.H/2-mT)/zz));
-  this.lx=E.damp(this.lx,lx,2.4,rdt);this.ly=E.damp(this.ly,ly,2.4,rdt);
+  // fartsretning (glattet, så kameraet ikke svaiper i sladd)
+  if(sp>2.5){const h=Math.atan2(vy,vx);this.hd=this.hd==null?h:this.hd+E.angDiff(this.hd,h)*Math.min(1,rdt*(sp>12?3.2:5))}
+  const hd=this.hd==null?(pv&&pv.a)||0:this.hd,ux=Math.cos(hd),uy=Math.sin(hd);
+  // fart-zoom: litt nærmere i lav fart (bilen større), ut med farten, litt ekstra ut ved nitro
+  const nit=pv&&pv.nitroOn?.9:1;this.spdZ=E.damp(this.spdZ,E.clamp(1.34-sp/52,.55,1.34)*nit,sp>this.lastSp?1.1:1.8,rdt);this.lastSp=sp;zt=base*this.spdZ;
+  // framoverblikk ≥ 2,1 s: bilen legges bakerst i feltet som er fritt for HUD (this.safe, px) mot fartsretningen,
+  // og zoomen settes så strekningen fra bilen til kanten av feltet dekker minst 2,1 s – også på tvers i stående modus
+  const Sf=this.safe||{t:0,b:0,l:0,r:0},mE=Sf.m==null?44:Math.min(44,Sf.m),fx0=Sf.l,fx1=E.W-Sf.r,fy0=Sf.t,fy1=E.H-Sf.b,fcx=(fx0+fx1)/2,fcy=(fy0+fy1)/2;
+  const hx=Math.max(20,(fx1-fx0)/2-mE),hy=Math.max(20,(fy1-fy0)/2-mE),e=Math.min(Math.abs(ux)>1e-3?hx/Math.abs(ux):1e9,Math.abs(uy)>1e-3?hy/Math.abs(uy):1e9);
+  const kb=W.raceMode?E.clamp((sp-3)/14,0,1):E.clamp((sp-3)/10,0,1)*.6,ahead=e*(1+kb)+mE*.6,need=sp*(hx<hy?2.1+.2*Math.abs(ux):2.1+.2*Math.abs(uy)); // langs skjermens lange akse 2,1 s, på tvers 2,3 s; utzoomen ellers mindre i fart (bilen større)
+  if(W.raceMode&&need>1)zt=Math.min(zt,ahead/need);zt=Math.max(zt,base*.24);
+  this.csx=E.damp(this.csx==null?fcx:this.csx,fcx-ux*e*kb,3,rdt);this.csy=E.damp(this.csy==null?fcy:this.csy,fcy-uy*e*kb,3,rdt);
   // fartsfølelse i løp: fartslinjer fra ~90 km/t, uskarphet og lett risting over ~150 km/t
   if(W.raceMode&&pv&&!this.cin&&rdt>0){const kf=E.clamp((sp-25)/30,0,1);if(kf>0&&W.fx.speedLines)W.fx.speedLines(kf*(pv.nitroOn?1.3:.95));
-   if(sp>40){E.trauma=Math.max(E.trauma,E.clamp((sp-40)/55,0,.32));if(W.render&&W.render.blurBoost)W.render.blurBoost(E.clamp((sp-40)/40,0,.6),.2)}}tx+=this.lx;ty+=this.ly;let posK=5.5,zK=2.2;
-  if(this.focusT>0){this.focusT-=rdt;const f=this.focusE;if(f&&f.x!=null){const w=E.clamp(this.focusT*2,0,1);tx=E.lerp(tx,f.x,w);ty=E.lerp(ty,f.y,w);zt*=E.lerp(1,this.focusZ,w)}}
+   if(sp>40&&W.render&&W.render.blurBoost)W.render.blurBoost(E.clamp((sp-40)/40,0,.6),.2)} // fartsristing eies nå av render.js (FIKS2-FX); trauma bare ved krasj/landing
+  let posK=40,zK=2.2,lock=true;
+  if(this.focusT>0){this.focusT-=rdt;const f=this.focusE;if(f&&f.x!=null){const w=E.clamp(this.focusT*2,0,1);lock=false;posK=5.5;const z0=this.z||zt;tx=E.lerp(tx-(this.csx-E.W/2)/z0,f.x,w);ty=E.lerp(ty-(this.csy-E.H/2)/z0,f.y,w);zt*=E.lerp(1,this.focusZ,w)}}
+  const C0=this.cin;if(C0)lock=false;
   const C=this.cin;if(C){C.t+=rdt;const T=C.dur||4,u=E.clamp(C.t/T,0,1);
    if(C.name==='start'&&C.from&&C.to){const e2=u<.5?2*u*u:1-Math.pow(-2*u+2,2)/2;tx=E.lerp(C.from.x,C.to.x,e2);ty=E.lerp(C.from.y,C.to.y,e2);zt=base*E.lerp(C.z0||.55,C.z1||1.05,e2);posK=20;zK=20;if(u>=1)this.cin=null}
    else if(C.name==='finish'){const en=C.ent||pv;if(en){const ang=(C.a0||0)+C.t*.75,r=E.lerp(2,6,E.clamp(C.t/1.5,0,1));tx=en.x+Math.cos(ang)*r;ty=en.y+Math.sin(ang)*r;zt=base*E.lerp(1.15,1.55,E.clamp(C.t/2,0,1));posK=3;zK=1.6}if(C.t>T)this.cin=null}
@@ -367,7 +411,10 @@ W.camDirector={active:false,z:10,x:0,y:0,lx:0,ly:0,pz:1,pzT:0,pzD:0,pzA:1,focusE
    else if(C.name==='menu'){const R=C.r||150,ang=C.t*.035+(C.a0||0);tx=(C.cx||W.SIZE/2)+Math.cos(ang)*R;ty=(C.cy||W.SIZE/2)+Math.sin(ang*1.3)*R*.7;zt=base*(C.z||.75);posK=1.2;zK=1}
    else if(C.name==='pan'&&C.at){tx=C.at.x;ty=C.at.y;zt=base*(C.z||1);posK=C.k||3;zK=C.k||3;if(C.dur&&C.t>C.dur)this.cin=null}}
   if(this.pzT>0){this.pzT-=rdt;const u=1-this.pzT/this.pzD,env=u<.18?E.outCubic(u/.18):1-E.outCubic((u-.18)/.82);this.pz=1+(this.pzA-1)*env}else this.pz=1;
-  this.x=E.damp(this.x,tx,posK,rdt);this.y=E.damp(this.y,ty,posK,rdt);this.z=E.damp(this.z,zt,zK,rdt);
+  this.z=E.damp(this.z,zt,zK,rdt);
+  // bilen står fast på sin skjermplass (csx/csy); kameraet følger den uten etterslep, så framoverblikket ikke spises av forsinkelse
+  if(lock){const zz=this.z*(this.pz||1);tx=P.x-(this.csx-E.W/2)/zz;ty=P.y-(this.csy-E.H/2)/zz;if(this.unlockT>0){this.unlockT-=rdt;this.x=E.damp(this.x,tx,6,rdt);this.y=E.damp(this.y,ty,6,rdt)}else{this.x=tx;this.y=ty}}
+  else{this.unlockT=.6;this.x=E.damp(this.x,tx,posK,rdt);this.y=E.damp(this.y,ty,posK,rdt)}
   W.cam.x=this.x;W.cam.y=this.y;W.cam.z=this.z*this.pz;const hw=E.W/2/W.cam.z,hh=E.H/2/W.cam.z;W.cam.view={x0:W.cam.x-hw,y0:W.cam.y-hh,x1:W.cam.x+hw,y1:W.cam.y+hh}}};
 /* ---------- spillobjekt for Grane-motoren ---------- */
 const GAME={key:'sving_by',name:'Sving',sub:'Byen lever – kjør, krasj, tjen penger',col:'#ffd166',
@@ -384,7 +431,7 @@ const GAME={key:'sving_by',name:'Sving',sub:'Byen lever – kjør, krasj, tjen p
  move(x,y,id){if(W.free[id]){W.free[id]={x,y};const ks=Object.keys(W.free);if(ks.length===2&&W.pinch){const a=W.free[ks[0]],b=W.free[ks[1]];W.setZoom(W.pinch.z*Math.hypot(a.x-b.x,a.y-b.y)/W.pinch.d)}return}W.touchMove(x,y,id)},up(x,y,id){delete W.free[id];if(Object.keys(W.free).length<2)W.pinch=null;W.touchUp(x,y,id)},key(code,d){W.key(code,d)},
  draw(c){const z=W.cam.z;c.save();// (ingen fullskjerm-bakgrunn: W.drawGround dekker hele utsnittet)
   c.translate(E.W/2,E.H/2);c.scale(z,z);c.translate(-W.cam.x,-W.cam.y);
-  W.drawGround(c);W.drawRiver(c);for(const m of W.mods)if(m.drawGround)m.drawGround(c);for(const m of W.mods)if(m.drawDecal)m.drawDecal(c);
+  W.drawGround(c);W.drawRiver(c);W.drawHighway(c);for(const m of W.mods)if(m.drawGround)m.drawGround(c);for(const m of W.mods)if(m.drawDecal)m.drawDecal(c);
   W.drawSignals(c);for(const m of W.mods)if(m.drawLow)m.drawLow(c);
   if(W.player.dbg){const p=W.player.dbg.getPosition();c.fillStyle='#fff';c.beginPath();c.arc(p.x,p.y,.8,0,7);c.fill()}
   for(const m of W.mods)if(m.drawMid)m.drawMid(c);E.drawParts(c);W.drawBuildings(c);for(const m of W.mods)if(m.drawHigh)m.drawHigh(c);
