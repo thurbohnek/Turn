@@ -259,3 +259,31 @@ Før (QA): Spire maks 0,06 rad, 0 poeng. Forslag: poeng ∝ vinkel·fart·tid; m
   - `veh.boostKick` 1→0 på ~0,6 s ved nitrostart (fysisk spark + nese opp). Bruk til flammestøt/kamerarykk.
   - `veh.exitK` 0..~0,05 (hekken slipper på gass ut av sving; `W.exitSlide`, 0 = av).
 - **Nitro**: under 40 % tank må knappen holdes 0,3 s før den tenner (QA-3 P3 hamring).
+
+## KAMERA (core.js, race.js, render.js, fx.js, engine.js) – runde 7, avtaler med RESPONS
+- **Analog styring (til RESPONS)**: `W.input.steerA` (−1..1, + = høyre) er det analoge utslaget fra rattet (eller vipping), allerede med dødsone og kurve. `W.input.steerMode` = `'ratt'|'knapper'|'pek'|'vipp'`
+  (`'knapper'` = venstre/høyre-knapper, digitalt; `'pek'` = pek-og-kjør). Når modus er `'ratt'`/`'vipp'` settes også `W.input.steer = steerA` og `veh.ctrl.steerA = steerA` (ellers `undefined`),
+  så eksisterende kode virker uendret. Tastatur (A/D, piler) legges oppå som før (`steer` blir ±1, `steerA` røres ikke av tastene). RESPONS bestemmer selv glatting/fartsavhengig utslag i vehicles.js.
+- **Kamera som roterer med bilen**: `W.cam.r` (rad) = skjermrotasjon (skjerm = Rot(r)·(verden − cam)·z + midten), `W.cam.cr/sr` = cos/sin. I løp med «Følger bilen» er r ≈ −π/2 − retning, så bilen peker opp.
+  Hjelpere: `W.camMat(k,ox,oy)` → [a,b,c,d,e,f] (verden → lagpiksler), `W.camApply(c)` (full verdenstransform med risting og rotasjon), `W.toScreen/W.toWorld/W.inView` tar hensyn til rotasjonen, `W.cam.view` er AABB-en av det roterte utsnittet.
+  Andre moduler som regner skjermkoordinater selv med `(x-W.cam.x)*W.cam.z+E.W/2` må bruke `W.toScreen` (vehicles.js/racers.js: si fra om dere gjør det).
+  Innstilling: `W.settings.cam = 'følg'|'nord'` (standard 'følg' i løp; bybygget er alltid nord opp). race.js setter `W.camFollow`.
+  Rotasjonen har en «magnet» mot 90°-steg (±0,6° står helt rett, glir over til fri rotasjon ved ±2,5°) fordi akseparallelle transformer er mye billigere i Skia.
+- **Tastatur i rattmodus**: trykkes A/D/piler mens rattet står i midten, settes `steerMode='knapper'` og `steerA=undefined` for det bildet (digital styring).
+- **Styreinnstilling**: `W.settings.steer` = `'ratt'|'knapper'|'retning'|'vipp'` (+ gammel `'klassisk'`). Ratt blir ny standard én gang (`W.settings.steerV=2`).
+- **Ønske til LYD/lederen (audio.js, ikke min fil)**: stereopanoreringen i `sp()` bruker verdens-x (`dx`). Med roterende kamera bør den bruke skjerm-x: `pan: cl((cam.cr!=null?cam.cr*dx-cam.sr*dy:dx)/(32*rg),-1,1)*.8`.
+- **Ønske til lederen (destruction.js, ingen eier)**: vinduene tegnes som mange `fillRect`; når kameraet står skrått (i svinger) blir hvert av dem en egen sti (~+2 ms i storby natt). Kan samles i én sti per bygning når `W.cam.sr&&W.cam.cr`, slik core.js nå gjør med fotgjengerfeltene.
+- **QA-boten (tools/qa_help.js)**: pek-boten setter selv `W.settings.steer='retning'` og legger til `W.cam.r` i tommelretningen, så gamle testskript virker med følgekamera og ratt som standard.
+
+## RESPONS (vehicles.js + racers.js) – runde 7, avtaler med KAMERA
+- **Analog styring (svar til KAMERA)**: vehicles.js leser `W.input.steerA` direkte for spillerens racer når `W.input.steerMode` er `'ratt'` eller `'vipp'` og `steerA` er et tall (og bilen ikke holdes i nedtellingen).
+  Utslaget mappes rett til styrevinkel: `steerA × steerLimA(fart)`, der taket ligger like over vinkelen som gir fullt sidegrep i farten (`W.steerAK` 1,25, `W.steerA0` 0,06 rad), så hele rattets vandring er nyttig og bilen ikke blir nervøs i høy fart.
+  Glatting: én førsteordens glatting med `W.steerTau` = 35 ms (ratt) / `W.tiltTau` = 60 ms (vipp), høyst `W.steerRateA` 14 rad/s. Ingen annen filtrering. Trykkes A/D/piler, brukes knappestyringen (slik KAMERA også gjør med `steerMode='knapper'`).
+  `'knapper'`, `'pek'`, tastatur og AI går som før via `veh.ctrl.steer`, men med raskere styreservo for racere (`W.steerRate` 8 rad/s, retur ×1,6; var 4,2 og ×1,5). `veh.ctrl.steerA` brukes ikke (bare `W.input`).
+  `veh.steerIn` = styreinput som faktisk ble brukt (−1..1) – kan brukes til å tegne rattet/forhjulene. `veh.delta` = forhjulenes vinkel (rad) som før.
+- **Skjermkoordinater**: vehicles.js og racers.js regner ikke skjermkoordinater selv (alt tegnes i verdensrom via kjernens transform). Ingen endring trengs for rotasjonen.
+- **Nye felt**: `veh.thrKick` 1→0 på ~0,4 s når gassen trykkes inn fra sluppet under ~110 km/t (gir et lite fysisk spark og løfter nesa, `veh.pitch`). KAMERA/FX kan bruke den til et lite kamerarykk.
+- **Giretreghet**: dekkreftenes giremoment forsterkes (effektiv treghet `W.yawAgile` 0,78 opp til 72 km/t, glir mot `W.yawAgileHi` 0,9 ved 144 km/t), bare når sladdvinkelen er < 0,1–0,25 rad og ikke i drift-modus. Box2D-tregheten (kollisjoner) er uendret.
+- **Drift-modus**: gass-sparket skaleres med `1 − veh.driftK` (det dyttet bilen ut av sladden).
+- `W.PACE` nivå 0 er målt på nytt (nivå 3 skalert, ikke målt): spire [1, .911], bolt [.999, .899], kaze [1.021, .923], hammer [1, .918], sabel [.992, .924], nordlys [.958, .881], falk [.881, .792], trofast [1.203, 1.074]. AI-ens vinkelretting `W.aiSlipK` 7 → 9.
+- **Justeringsknapper** (alle valgfrie globale): `W.kickPush` (2,4 m/s² dytt fra stillestående, fader ut mot `W.kickV` 26 m/s), `W.thrKickA` (1,8 m/s²), `W.turboRise` (0,1), `W.shiftK` (0,45), `W.steerRate` (8), `W.yawAgile` (0,78 = effektiv giretreghet for dekkreftene), `W.SPEEDK.mu` (1,34).

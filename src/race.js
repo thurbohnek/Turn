@@ -87,7 +87,9 @@ R.save=null;
 function load(){let s=E.get('save',null);if(!s||typeof s!=='object')s=SAVE_DEF();const d=SAVE_DEF();for(const k in d)if(s[k]==null)s[k]=d[k];const ids=new Set(carList().map(c=>c.id));for(const k in s.owned)if(!ids.has(k))delete s.owned[k];if(!Object.keys(s.owned).length){const c=starter();s.owned[c.id]={up:{},col:c.cols[0]}}if(!s.owned[s.car])s.car=Object.keys(s.owned)[0];R.save=s}
 function save(){E.set('save',R.save)}
 const SET=()=>W.settings;
-function setDefaults(){const S=W.settings;if(S.assist==null)S.assist=true;if(S.music==null)S.music=.7;if(S.sfx==null)S.sfx=.9;if(!S.quality)S.quality='auto';S.rain=false}
+function setDefaults(){const S=W.settings;if(S.assist==null)S.assist=true;if(S.music==null)S.music=.7;if(S.sfx==null)S.sfx=.9;if(!S.quality)S.quality='auto';S.rain=false;
+ // KAMERA (runde 7): ratt er ny standard styring (én gang, også for lagrede innstillinger), følgekamera standard
+ if(S.steerV!==2){S.steerV=2;S.steer='ratt';W.saveSettings&&W.saveSettings()}if(S.cam!=='følg'&&S.cam!=='nord')S.cam='følg';W.camFollow=S.cam!=='nord'}
 
 /* ---------------- banebygging ---------------- */
 const B=()=>W.B;
@@ -610,7 +612,7 @@ function drawBarriers(c,T){if(T.bilBuilds)return;for(const b of T.barriers){if(!
    const cs=[[-hw,-th],[hw,-th],[hw,th],[-hw,th]].map(([u,v])=>({x:x+ca*u-sa*v,y:y+sa*u+ca*v}));const tp=cs.map(p=>W.persp(p.x,p.y,h));
    c.fillStyle=b.kind==='gjerde'?'rgba(40,44,52,.9)':'#8a877f';c.beginPath();for(let k=0;k<4;k++){c.moveTo(cs[k].x,cs[k].y);c.lineTo(cs[(k+1)%4].x,cs[(k+1)%4].y);c.lineTo(tp[(k+1)%4].x,tp[(k+1)%4].y);c.lineTo(tp[k].x,tp[k].y)}c.fill();
    if(b.kind==='gjerde'){const g=T.col;c.fillStyle=q%2?g:'#f2f2f2';c.beginPath();tp.forEach((p,k)=>k?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));c.fill();
-    const m0=W.persp(x,y,h*.55);c.save();c.translate(m0.x,m0.y);c.rotate(b.a);c.fillStyle=q%2?'#f2f2f2':'#222';c.fillRect(-hw,-.45,hw*2,.9);c.fillStyle=q%2?'#222':'#fff';c.font='900 .6px '+FONTS;c.textAlign='center';c.textBaseline='middle';c.fillText(q%2?'SVING':'GATEKAMP',0,.02);c.restore()}
+    const m0=W.persp(x,y,h*.55);c.save();c.translate(m0.x,m0.y);c.rotate(b.a+(Math.cos(b.a+(W.cam.r||0))<0?Math.PI:0));c.fillStyle=q%2?'#f2f2f2':'#222';c.fillRect(-hw,-.45,hw*2,.9);c.fillStyle=q%2?'#222':'#fff';c.font='900 .6px '+FONTS;c.textAlign='center';c.textBaseline='middle';c.fillText(q%2?'SVING':'GATEKAMP',0,.02);c.restore()}
    else{c.fillStyle=(q%2)?'#d6d2c8':'#c8442e';c.beginPath();tp.forEach((p,k)=>k?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));c.fill();c.strokeStyle='rgba(255,255,255,.35)';c.lineWidth=.06;c.stroke()}}}}
 function drawProps(c,T){if(T.bilBuilds)return;for(const p of T.props){const e=p.ent;if(!e||!e.loose)continue;if(!W.inView(e.x,e.y,3))continue;
   if(e.type==='kjegle'){const tp=W.persp(e.x,e.y,.75);c.fillStyle='rgba(0,0,0,.25)';c.beginPath();c.arc(e.x+.1,e.y+.12,.32,0,TAU);c.fill();c.fillStyle='#ff6a1a';c.beginPath();c.arc(e.x,e.y,.3,0,TAU);c.fill();c.strokeStyle='#ff6a1a';c.lineWidth=.3;c.beginPath();c.moveTo(e.x,e.y);c.lineTo(tp.x,tp.y);c.stroke();c.fillStyle='#fff';c.beginPath();c.arc((e.x+tp.x)/2,(e.y+tp.y)/2,.16,0,TAU);c.fill();c.fillStyle='#ff8a3a';c.beginPath();c.arc(tp.x,tp.y,.08,0,TAU);c.fill()}
@@ -619,7 +621,7 @@ function gate(c,x,y,a,w,h,txt,o){o=o||{};const nx=-sin(a),ny=cos(a),ax=x+nx*w/2,
  c.strokeStyle=o.pole||'#30333b';c.lineWidth=.5;c.lineCap='round';c.beginPath();c.moveTo(ax,ay);c.lineTo(ta.x,ta.y);c.moveTo(bx,by);c.lineTo(tb.x,tb.y);c.stroke();c.lineCap='butt';
  const bh=o.bh||1.2,ta2=W.persp(ax,ay,h-bh),tb2=W.persp(bx,by,h-bh);c.fillStyle=o.bg||'#101218';c.beginPath();c.moveTo(ta.x,ta.y);c.lineTo(tb.x,tb.y);c.lineTo(tb2.x,tb2.y);c.lineTo(ta2.x,ta2.y);c.closePath();c.fill();
  const mx=(ta.x+tb.x+ta2.x+tb2.x)/4,my=(ta.y+tb.y+ta2.y+tb2.y)/4,len=hyp(tb.x-ta.x,tb.y-ta.y),ang=atan2(tb.y-ta.y,tb.x-ta.x);
- c.save();c.translate(mx,my);c.rotate(ang+(Math.cos(ang)<0?Math.PI:0));
+ c.save();c.translate(mx,my);c.rotate(ang+(Math.cos(ang+(W.cam.r||0))<0?Math.PI:0));
  if(o.checker){const n=16,cw2=len/n;for(let k=0;k<n;k++)for(let r=0;r<2;r++){c.fillStyle=(k+r)%2?'#fff':'#111';c.fillRect(-len/2+k*cw2,-bh/2+r*bh/2,cw2,bh/2)}c.fillStyle='rgba(0,0,0,.6)';c.fillRect(-len*.3,-bh*.42,len*.6,bh*.84)}
  c.fillStyle=o.tc||'#ffffff';c.font='900 '+(bh*.62)+'px '+FONTS;c.textAlign='center';c.textBaseline='middle';c.fillText(txt,0,.04);
  if(o.lights){for(let k=0;k<5;k++){const lx=-len*.42+k*len*.84/4;const on=o.lights(k);c.fillStyle=on||'#222';c.beginPath();c.arc(lx,-bh*.85,.32,0,TAU);c.fill();if(on){c.globalCompositeOperation='lighter';E.drawGlow(c,lx,-bh*.85,1.4,on,.8);c.globalCompositeOperation='source-over'}}}
@@ -688,8 +690,8 @@ function drawHigh(c){const T=RS.T;if(!T)return;
   // FIKS3-LØP (P2-C): navnelappene tones bort mellom 90 og 120 km/t (av over 120), og de tegnes ikke når de ville dekke en bil
   near.sort((a,b)=>a[0]-b[0]);const z=W.cam.z,kmh=psp*3.6,fa=RS.state==='countdown'?.7:cl(.62-(psp-20)*.008,.34,.62)*cl((120-kmh)/30,0,1);
   for(let q=0;q<min(3,near.length)&&fa>.02;q++){const [d,r]=near[q],v=r.veh,p=W.persp(v.x,v.y,2.6);
-   {const hw=(r.name.split(' ')[0].length*6+20)/2/z+1.2,hh=7/z+1.2,cy=p.y-1;let hitCar=false;for(const o of RS.racers){if(o===r||!o.veh||!o.veh.body)continue;const op=W.persp(o.veh.x,o.veh.y,.7);if(abs(op.x-p.x)<hw&&abs(op.y-cy)<hh){hitCar=true;break}}if(hitCar)continue}
-   c.save();c.globalAlpha=fa*cl(1.4-d/50,.4,1);c.translate(p.x,p.y-1);c.scale(1/z,1/z);
+   {const hw=(r.name.split(' ')[0].length*6+20)/2/z+1.2,hh=7/z+1.2,C=W.cam,cxp=p.x-C.sr,cy=p.y-C.cr;let hitCar=false;for(const o of RS.racers){if(o===r||!o.veh||!o.veh.body)continue;const op=W.persp(o.veh.x,o.veh.y,.7),dx=op.x-cxp,dy=op.y-cy,u=C.cr*dx-C.sr*dy,w2=C.sr*dx+C.cr*dy;if(abs(u)<hw&&abs(w2)<hh){hitCar=true;break}}if(hitCar)continue}
+   c.save();c.globalAlpha=fa*cl(1.4-d/50,.4,1);{const C=W.cam;c.translate(p.x-C.sr,p.y-C.cr);if(C.r)c.rotate(-C.r)}c.scale(1/z,1/z);
    const lab=r.pos+' '+r.name.split(' ')[0];c.font='700 10px '+FONTS;const w=c.measureText(lab).width+11;c.fillStyle='rgba(10,12,18,.6)';rrect(c,-w/2,-7,w,14,7);c.fill();c.fillStyle=r.col;c.fillRect(-w/2+4,-3.5,2,7);c.fillStyle='#fff';c.textAlign='center';c.textBaseline='middle';c.fillText(lab,2.5,.5);c.restore()}}
  if(pl&&pl.veh&&RS.state==='race'&&!pl.finished){const v=pl.veh,tp=ptAtS(T,pl.s+34),a=atan2(tp.y-v.y,tp.x-v.x),d=5.5+min(2,v.speed()*.05),x=v.x+cos(a)*d,y=v.y+sin(a)*d,p=W.persp(x,y,1.5);
   c.save();c.translate(p.x,p.y);c.rotate(a);c.globalAlpha=.85;c.fillStyle=T.col;c.shadowColor=T.col;c.shadowBlur=8;c.beginPath();c.moveTo(1.3,0);c.lineTo(-.6,-.8);c.lineTo(-.25,0);c.lineTo(-.6,.8);c.closePath();c.fill();c.restore()}
@@ -772,7 +774,7 @@ function drawRaceHUD(c){const T=RS.T,pl=RS.player;if(!T||!pl)return;const W2=E.W
  const Rr=W.ctrlRects(),btop=min(...Object.values(Rr).map(r=>r.y)),bleft=min(...Object.values(Rr).map(r=>r.x));
  if(L2){const sr=min(50,H*.13);drawSpeedo(c,bleft-sr-26,H-sr-34,sr)}else drawSpeedoDigital(c,W2-12,btop-12);
  // kameraet holder bilen i det frie feltet
- W.camDirector.safe=L2?{t:topH,b:14,l:0,r:W2-bleft+40,m:40}:{t:topH,b:H-btop+20,l:0,r:0,m:60};
+ W.camDirector.safe=L2?{t:topH,b:14,l:0,r:W2-bleft+40,m:40}:{t:topH,b:H-btop+20,l:0,r:0,m:60,cx1:W2-12-150-16}; // cx1: følgekameraet skyver ikke bilen inn under fartsmåleren
  // svingvarsel: neste sving i løpet av ~2,6 s (minst 45 m) – skilt med chevroner i svingretningen, farge etter hvor krapp den er
  if(RS.state==='race'&&!pl.finished&&T.corners&&T.corners.length&&pl.veh&&pl.veh.body){const sp=max(8,pl.veh.speed()),ps=pl.s,Lt=T.length;let nc=null,nd=1e9;
   for(const cn of (T.warnL||T.corners)){let d=cn.s0-ps;if(T.closed)d=((d%Lt)+Lt)%Lt;if(d>=0&&d<nd){nd=d;nc=cn}}
@@ -814,6 +816,7 @@ function drawRaceControls(c){const Rr=W.ctrlRects(),on=new Set(Object.values(W.u
   if(k==='nitro'&&v){const n=cl(v.nitro||0,0,1);c.globalAlpha=.35;c.fillStyle=col;rrect(c,r.x+4,r.y+r.h-4-(r.h-8)*n,r.w-8,(r.h-8)*n,12);c.fill();if(v.nitroOn){c.globalAlpha=.6;c.shadowColor=col;c.shadowBlur=22;c.stroke();c.shadowBlur=0}}
   c.globalAlpha=1;E.txt(ic,r.x+r.w/2,r.y+r.h/2-8,k==='nitro'?17:20,p?'#0a0c12':col,'center',900);E.txt(r.l,r.x+r.w/2,r.y+r.h/2+14,11,p?'#0a0c12':'#ffffff','center',800,.9,1);c.restore()}
  const s=W.ui.stick;if(s){c.globalAlpha=.3;c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();c.arc(s.ox,s.oy,55,0,TAU);c.stroke();const dx=s.x-s.ox,dy=s.y-s.oy,m=hyp(dx,dy),k=m>55?55/m:1;c.globalAlpha=.5;c.fillStyle='#fff';c.beginPath();c.arc(s.ox+dx*k,s.oy+dy*k,22,0,TAU);c.fill();c.globalAlpha=1}
+ else if(W.drawSteerUI&&W.drawSteerUI(c)){}
  else{c.globalAlpha=.2;c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();c.arc(84,E.H-110,48,0,TAU);c.stroke();E.txt(W.settings.steer==='retning'?'PEK DIT DU VIL':'◀ STYR ▶',84,E.H-110,10,'#fff','center',800,.6);c.globalAlpha=1}}
 
 /* ---------------- menyskjermer ---------------- */
@@ -883,7 +886,8 @@ function scrSettings(c){const W2=E.W,H=E.H,L2=land(),S=W.settings;let w=cw(),x=(
  // liggende: to kolonner, så alt (også NULLSTILL) får plass over skjermkanten
  if(L2){w=min(380,(W2-48)/2);x=W2/2-w-10}let half=(w-8)/2,nr=0;
  const row=(label,draw)=>{if(L2&&nr===3){x=W2/2+10;y=100}nr++;E.txt(label,x,y,11,'rgba(255,255,255,.5)','left',700,1,2);y+=12;draw();y+=L2?50:54};
- row('STYRING',()=>{chip(c,x,y,half,40,'Pek-og-kjør',S.steer==='retning',()=>{S.steer='retning';W.saveSettings()});chip(c,x+half+8,y,half,40,'Klassisk',S.steer!=='retning',()=>{S.steer='klassisk';W.saveSettings()})});
+ row('STYRING',()=>{const q=[['ratt','Ratt'],['knapper','Knapper'],['retning','Pek'],['vipp','Vipp']],tw=(w-24)/4;q.forEach(([k,l],i)=>chip(c,x+i*(tw+8),y,tw,40,l,S.steer===k,()=>{S.steer=k;W.saveSettings();if(k==='vipp'&&W.tiltEnable)W.tiltEnable()}))});
+ row('KAMERA',()=>{chip(c,x,y,half,40,'Følger bilen',S.cam!=='nord',()=>{S.cam='følg';W.camFollow=true;W.saveSettings()});chip(c,x+half+8,y,half,40,'Nord opp',S.cam==='nord',()=>{S.cam='nord';W.camFollow=false;W.saveSettings()})});
  row('KJØREHJELP (ANTISPINN OG STYREHJELP)',()=>{chip(c,x,y,half,40,'På',!!S.assist,()=>{S.assist=true;W.saveSettings()});chip(c,x+half+8,y,half,40,'Av',!S.assist,()=>{S.assist=false;W.saveSettings()})});
  row('LYDEFFEKTER',()=>{slider(c,x,y,w,S.sfx,v=>{S.sfx=v;W.saveSettings();applyVolume()})});
  row('MUSIKK',()=>{slider(c,x,y,w,S.music,v=>{S.music=v;W.saveSettings();applyVolume()})});
@@ -944,7 +948,11 @@ function scrPause(c){const W2=E.W,H=E.H,w=min(cw(),360),x=(W2-w)/2;c.fillStyle='
  btn(c,x,y,w,bh,'FORTSETT',()=>{RS.paused=false;R.go('race')},{primary:true});y+=bh+10;
  btn(c,x,y,w,bh,'TILBAKESTILL BILEN',()=>{RS.paused=false;R.go('race');R.resetPlayer()});y+=bh+10;
  btn(c,x,y,w,bh,'START PÅ NYTT',()=>{RS.paused=false;R.loading={ev:RS.ev,t:0}});y+=bh+10;
- const arm=R.quitArm!=null&&E.rt-R.quitArm<3;btn(c,x,y,w,bh,arm?'TRYKK IGJEN FOR Å AVSLUTTE':'AVSLUTT LØPET',()=>{if(arm){R.quitArm=null;RS.paused=false;leaveRace()}else{R.quitArm=E.rt;if(W.sfx.ui)try{W.sfx.ui('error')}catch(e){}}},arm?{col:'#ff6a5a',col2:'#c8302a',primary:true,size:15}:{});if(arm)E.txt('Løpet og plasseringen går tapt',W2/2,y+bh+18,12,'rgba(255,255,255,.6)','center',600);}
+ const arm=R.quitArm!=null&&E.rt-R.quitArm<3;btn(c,x,y,w,bh,arm?'TRYKK IGJEN FOR Å AVSLUTTE':'AVSLUTT LØPET',()=>{if(arm){R.quitArm=null;RS.paused=false;leaveRace()}else{R.quitArm=E.rt;if(W.sfx.ui)try{W.sfx.ui('error')}catch(e){}}},arm?{col:'#ff6a5a',col2:'#c8302a',primary:true,size:15}:{});if(arm)E.txt('Løpet og plasseringen går tapt',W2/2,y+bh+18,12,'rgba(255,255,255,.6)','center',600);
+ // KAMERA: hurtigvalg for kamera og styring (bare stående – liggende er pausen full; der ligger valgene i Innstillinger)
+ if(!land()){const S=W.settings,hf=(w-8)/2;y+=bh+(arm?34:18);E.txt('KAMERA',x,y,10,'rgba(255,255,255,.5)','left',700,1,2);y+=10;
+  chip(c,x,y,hf,36,'Følger bilen',S.cam!=='nord',()=>{S.cam='følg';W.camFollow=true;W.saveSettings()});chip(c,x+hf+8,y,hf,36,'Nord opp',S.cam==='nord',()=>{S.cam='nord';W.camFollow=false;W.saveSettings()});y+=48;
+  E.txt('STYRING',x,y,10,'rgba(255,255,255,.5)','left',700,1,2);y+=10;const q=[['ratt','Ratt'],['knapper','Knapper'],['retning','Pek'],['vipp','Vipp']],tw=(w-24)/4;q.forEach(([k,l],i)=>chip(c,x+i*(tw+8),y,tw,36,l,S.steer===k,()=>{S.steer=k;W.saveSettings();if(k==='vipp'&&W.tiltEnable)W.tiltEnable()}))}}
 function clearRace(){ // P1-3: alle racerbiler bort, spilleren uten bil, lyden ryddet – før menybyen bygges
  if(R.scr==='pause')sfxCall('pause',false);
  for(const r of RS.racers)if(r.veh&&!r.veh._dead)W.remove(r.veh);for(const v of W.vehicles)if(v._lr||v.racer||v.driver==='player'||v.driver==='ai'&&v.car)W.remove(v);

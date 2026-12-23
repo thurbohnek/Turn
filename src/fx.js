@@ -141,11 +141,10 @@ const SLM=24;
 // Lagene holder rede på skitne fliser (E.tiles) og blitter bare dem: en skalert fullskjerm-blit koster 10–14 ms ved programvare-raster.
 function mkLayer(scale){const L={cv:null,x:null,s:scale,tm:E.tiles(16),k:1,ex:0,ey:0,
  begin(){const S=this.s,w=Math.ceil((E.W+2*SLM)*S),h=Math.ceil((E.H+2*SLM)*S);if(!this.cv){this.cv=mk(w,h);this.x=this.cv.getContext('2d')}if(this.cv.width!==w||this.cv.height!==h){this.cv.width=w;this.cv.height=h}
-  const X=this.x;X.setTransform(1,0,0,1,0,0);X.globalAlpha=1;X.globalCompositeOperation='source-over';this.tm.reset(w,h);this.tm.clearPrev(X);const k=W.cam.z*S;this.k=k;this.ex=(E.W/2+SLM)*S-W.cam.x*k;this.ey=(E.H/2+SLM)*S-W.cam.y*k;X.setTransform(k,0,0,k,this.ex,this.ey);return X},
- mark(x,y,r){const k=this.k,X=x*k+this.ex,Y=y*k+this.ey,R=r*k+1;this.tm.mark(X-R,Y-R,X+R,Y+R)},
+  const X=this.x;X.setTransform(1,0,0,1,0,0);X.globalAlpha=1;X.globalCompositeOperation='source-over';this.tm.reset(w,h);this.tm.clearPrev(X);const k=W.cam.z*S;this.k=k;const T=this.T=W.camMat(k,(E.W/2+SLM)*S,(E.H/2+SLM)*S);this.ex=T[4];this.ey=T[5];X.setTransform(T[0],T[1],T[2],T[3],T[4],T[5]);return X}, // KAMERA: skjermjustert lag (roterer med kameraet)
+ mark(x,y,r){const T=this.T,X=T[0]*x+T[2]*y+T[4],Y=T[1]*x+T[3]*y+T[5],R=r*this.k+1;this.tm.mark(X-R,Y-R,X+R,Y+R)},
  bbox(){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;this.tm.runs((x,y,w,h)=>{if(x<x0)x0=x;if(y<y0)y0=y;if(x+w>x1)x1=x+w;if(y+h>y1)y1=y+h});return x1>x0?[x0,y0,x1-x0,y1-y0]:null},
- end(c,op){const z=W.cam.z,S=this.s,f=1/(z*S),wx=W.cam.x-(E.W/2+SLM)/z,wy=W.cam.y-(E.H/2+SLM)/z,cv=this.cv;c.globalAlpha=1;c.globalCompositeOperation=op||'source-over';
-  this.tm.runs((sx,sy,sw,sh)=>c.drawImage(cv,sx,sy,sw,sh,wx+sx*f,wy+sy*f,sw*f,sh*f))}};return L}
+ end(c,op){const cv=this.cv,tm=this.tm;c.globalAlpha=1;c.globalCompositeOperation=op||'source-over';W.layerBlit(c,cv,this.T,fn=>tm.runs(fn))}};return L}
 const softL=mkLayer(.5),flameL=mkLayer(.75);
 const softBegin=()=>softL.begin(),softEnd=c=>softL.end(c);
 function drawPartsMid(c0){if(!NP)return;const v=W.cam.view,K=W.PERS,cx=W.cam.x,cy=W.cam.y,m=3;let c=null,cnt=0;
@@ -156,7 +155,7 @@ function drawPartsMid(c0){if(!NP)return;const v=W.cam.view,K=W.PERS,cx=W.cam.x,c
 function drawTireSmoke(c){if(!NP)return;const v=W.cam.view,K=W.PERS,cx=W.cam.x,cy=W.cam.y,m=4;let sc=null;
  for(let i=0;i<NP;i++){if(pt[i]!==T_TSM)continue;const z=pz[i],x=px[i]+(px[i]-cx)*z*K,y=py[i]+(py[i]-cy)*z*K,s=ps[i];if(x+s<v.x0-m||x-s>v.x1+m||y+s<v.y0-m||y-s>v.y1+m)continue;
   const age=1-pl[i]/pm[i];let a=pa[i]*(age<.08?age/.08:1)*Math.pow(1-age,1.1);if(a<.008)continue;if(!sc)sc=softBegin();sc.globalAlpha=a;sc.drawImage(smokeSpr[pc[i]][i&1],x-s,y-s,s*2,s*2);softL.mark(x,y,s)}
- if(sc){const sm=W.render&&W.render.shadowMask&&W.render._shA>0?W.render.shadowMask():null;if(sm&&sm.cv){const bb=softL.bbox();if(bb){sc.save();sc.setTransform(1,0,0,1,0,0);sc.beginPath();sc.rect(bb[0],bb[1],bb[2],bb[3]);sc.clip();sc.setTransform(softL.k,0,0,softL.k,softL.ex,softL.ey);sc.globalCompositeOperation='source-atop';sm.end(sc,W.render._shA*.9);sc.restore()}}c.save();softEnd(c);c.restore()}}
+ if(sc){const sm=W.render&&W.render.shadowMask&&W.render._shA>0?W.render.shadowMask():null;if(sm&&sm.cv){const bb=softL.bbox();if(bb){sc.save();sc.setTransform(1,0,0,1,0,0);sc.beginPath();sc.rect(bb[0],bb[1],bb[2],bb[3]);sc.clip();{const T=softL.T;sc.setTransform(T[0],T[1],T[2],T[3],T[4],T[5])}sc.globalCompositeOperation='source-atop';sm.end(sc,W.render._shA*.9);sc.restore()}}c.save();softEnd(c);c.restore()}}
 function drawPartsHigh(c){if(!NP)return;const v=W.cam.view,K=W.PERS,cx=W.cam.x,cy=W.cam.y,m=4,dark=FXS.dark;c.save();c.globalCompositeOperation='source-over';
  // 1) røyk og dis (lavoppløst lag)
  {let sc=null;for(let i=0;i<NP;i++){const t=pt[i];if(t!==T_SMOKE&&t!==T_MIST&&t!==T_CDUST)continue;const z=pz[i],x=px[i]+(px[i]-cx)*z*K,y=py[i]+(py[i]-cy)*z*K,s=ps[i];if(x+s<v.x0-m||x-s>v.x1+m||y+s<v.y0-m||y-s>v.y1+m)continue;
@@ -661,17 +660,17 @@ function drawLight(c){const am=ambient(),dark=1-(am[0]*.3+am[1]*.59+am[2]*.11)/2
  const PN=performance.now.bind(performance),LT=FXS.lt||(FXS.lt={build:0,blit:0,bloom:0,small:0,front:0,n:0}),tA=PN();
  if(dark>.004){const w=Math.ceil((E.W+2*LM)*LS),h=Math.ceil((E.H+2*LM)*LS);if(!LC){LC=mk(w,h);LX=LC.getContext('2d')}if(LC.width!==w||LC.height!==h){LC.width=w;LC.height=h}
   const x=LX;x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='source-over';x.globalAlpha=1;
-  const z=W.cam.z*LS,ox=(E.W/2+LM)*LS,oy=(E.H/2+LM)*LS,cx=W.cam.x,cy=W.cam.y,boost=.55+dark*1.1,a0=am[0]|0,a1=am[1]|0,a2=am[2]|0;
+  const z=W.cam.z*LS,ox=(E.W/2+LM)*LS,oy=(E.H/2+LM)*LS,cx=W.cam.x,cy=W.cam.y,cr=W.cam.cr,sr=W.cam.sr,rr0=W.cam.r||0,boost=.55+dark*1.1,a0=am[0]|0,a1=am[1]|0,a2=am[2]|0;
   // (YTELSE-2) små lys splattes i JS (én putImageData), store lys og frontlyskjegler tegnes etterpå som før ('lighter' er additivt, rekkefølgen spiller ingen rolle)
   const spl=FXS.splat!==false;if(spl&&(!LA||LA.length!==w*h*3)){LA=new Int32Array(w*h*3);LI=x.createImageData(w,h)}let nS=0;BIG.length=0;
-  const tS0=PN(),L=W.lights;for(let i=0;i<L.length;i++){const l=L[i];if(!ok(l.x)||!ok(l.y))continue;const sx=(l.x-cx)*z+ox,sy=(l.y-cy)*z+oy,la=l.a==null?1:l.a;
+  const tS0=PN(),L=W.lights;for(let i=0;i<L.length;i++){const l=L[i];if(!ok(l.x)||!ok(l.y))continue;const dx=l.x-cx,dy=l.y-cy,sx=(cr*dx-sr*dy)*z+ox,sy=(sr*dx+cr*dy)*z+oy,la=l.a==null?1:l.a;
    if(l.cone){BIG.push(i);continue}
    const r=(l.r||0)*z;if(r<.7||sx<-r||sx>w+r||sy<-r||sy>h+r)continue;
    if(spl&&r<=(FXS.splRL||SPL_R)){let g=0;for(let k=Math.min(2,la*boost);k>.02;k-=1)g+=Math.min(1,k);if(g>0){if(!nS)LA.fill(0);splatLight(LA,w,h,sx,sy,r,l.c,g);nS++}}else BIG.push(i)}
   LT.spl=(LT.spl||0)*.9+(PN()-tS0)*.1;const tA1=PN();if(nS){splatOut(LA,LI,a0,a1,a2);const tA2=PN();LT.out=(LT.out||0)*.9+(tA2-tA1)*.1;x.putImageData(LI,0,0);if(FXS.ltFlush)x.getImageData(0,0,1,1);LT.put=(LT.put||0)*.9+(PN()-tA2)*.1}else{x.fillStyle='rgb('+a0+','+a1+','+a2+')';x.fillRect(0,0,w,h)}
   x.globalCompositeOperation='lighter';
-  for(const i of BIG){const l=L[i],sx=(l.x-cx)*z+ox,sy=(l.y-cy)*z+oy,la=l.a==null?1:l.a;
-   if(l.cone){const cn=l.cone,len=(cn.len||16)*z;if(sx>-len&&sx<w+len&&sy>-len&&sy<h+len){const an=cn.a||0,spd=cl(cn.spread||.4,.05,1.2),hh=len*Math.tan(spd)/(2*CONE_TB);const co=Math.cos(an),si=Math.sin(an),k=Math.min(2,la*boost*1.3);x.setTransform(co,si,-si,co,sx,sy);if(k>1.02||FXS.cone1===false){if(FXS.cone1===false){for(let kk=k;kk>.02;kk-=1){x.globalAlpha=Math.min(1,kk);x.drawImage(coneSpr(l.c),0,-hh,len,hh*2)}}else{x.globalAlpha=k/2;x.drawImage(coneSpr2(l.c),0,-hh,len,hh*2)}}else if(k>.02){x.globalAlpha=k;x.drawImage(coneSpr(l.c),0,-hh,len,hh*2)}x.setTransform(1,0,0,1,0,0)}}
+  for(const i of BIG){const l=L[i],dx=l.x-cx,dy=l.y-cy,sx=(cr*dx-sr*dy)*z+ox,sy=(sr*dx+cr*dy)*z+oy,la=l.a==null?1:l.a;
+   if(l.cone){const cn=l.cone,len=(cn.len||16)*z;if(sx>-len&&sx<w+len&&sy>-len&&sy<h+len){const an=(cn.a||0)+rr0,spd=cl(cn.spread||.4,.05,1.2),hh=len*Math.tan(spd)/(2*CONE_TB);const co=Math.cos(an),si=Math.sin(an),k=Math.min(2,la*boost*1.3);x.setTransform(co,si,-si,co,sx,sy);if(k>1.02||FXS.cone1===false){if(FXS.cone1===false){for(let kk=k;kk>.02;kk-=1){x.globalAlpha=Math.min(1,kk);x.drawImage(coneSpr(l.c),0,-hh,len,hh*2)}}else{x.globalAlpha=k/2;x.drawImage(coneSpr2(l.c),0,-hh,len,hh*2)}}else if(k>.02){x.globalAlpha=k;x.drawImage(coneSpr(l.c),0,-hh,len,hh*2)}x.setTransform(1,0,0,1,0,0)}}
    const r=(l.r||0)*z*(l.cone?.12:1);if(r<.7||sx<-r||sx>w+r||sy<-r||sy>h+r)continue;const k=Math.min(2,la*boost);
    if(k>1.02&&FXS.cone1!==false){x.globalAlpha=k/2;x.drawImage(lightSpr2(l.c),sx-r,sy-r,r*2,r*2)}else{const ls=lightSpr(l.c);for(let kk=k;kk>.02;kk-=1){x.globalAlpha=Math.min(1,kk);x.drawImage(ls,sx-r,sy-r,r*2,r*2)}}}
   if(FXS.ltFlush)x.getImageData(0,0,1,1);const tBg=PN();LT.big=(LT.big||0)*.9+(tBg-tA1-(LT.out||0)-(LT.put||0))*.1;
@@ -685,21 +684,21 @@ function drawLight(c){const am=ambient(),dark=1-(am[0]*.3+am[1]*.59+am[2]*.11)/2
   // bloom og våte refleksjoner: få, små sprites rett på hovedlerretet (billigere enn et fullskjermlag)
   c.globalCompositeOperation='lighter';const Z=W.cam.z,ox2=E.W/2,oy2=E.H/2,refl=wet>.12?wet:0;
   for(let i=0;i<L.length;i++){const l=L[i];if(!ok(l.x)||!(l.r>=2.5)||l.cone)continue;const bl=+l.bloom||0,hz=l.r>=5&&dark>.3,rf=refl&&dark>.25&&l.r>=3.5;if(!bl&&!hz&&!rf)continue;
-   const sx=(l.x-cx)*Z+ox2,sy=(l.y-cy)*Z+oy2,r=l.r*Z;if(sx<-r||sx>E.W+r||sy<-r||sy>E.H+r)continue;const la=Math.min(1.2,l.a==null?1:l.a),ls=lightSpr(l.c);
+   const dx=l.x-cx,dy=l.y-cy,sx=(cr*dx-sr*dy)*Z+ox2,sy=(sr*dx+cr*dy)*Z+oy2,r=l.r*Z;if(sx<-r||sx>E.W+r||sy<-r||sy>E.H+r)continue;const la=Math.min(1.2,l.a==null?1:l.a),ls=lightSpr(l.c);
    if(bl){const rr=r*(bl>=1?.42:.2);c.globalAlpha=Math.min(1,la*(.2+dark*.35)*bl);c.drawImage(ls,sx-rr,sy-rr,rr*2,rr*2)}else if(hz){const rr=r*.28;c.globalAlpha=la*dark*.22;c.drawImage(ls,sx-rr,sy-rr,rr*2,rr*2)}
    if(rf){c.globalAlpha=Math.min(1,la*refl*dark*.5);c.drawImage(ls,sx-r*.13,sy-r*.05,r*.26,r*1.5)}}
   if(FXS.ltFlush)c.getImageData(0,0,1,1);const tD=PN();
   // små lys (baklys, bremselys, signaler, vinduer): glød og en kjerne som lyser over mørket
   // FIKS3-FX (P2-F): når kameraet er langt ute (z < 4,2 px/m) tegnes bare hver 2. (z < 3,6: hver 3.) svake lille lys (vinduer, r ≤ 3, a ≤ 0,4) – litt sterkere, så summen er omtrent lik
-  if(dark>.2){const thin=FXS.thin===false?1:Z<3.6?3:Z<4.2?2:1,tk=Math.sqrt(thin);for(let i=0;i<L.length;i++){const l=L[i];if(!ok(l.x)||l.cone||!(l.r<4.5))continue;const sx=(l.x-cx)*Z+ox2,sy=(l.y-cy)*Z+oy2,r=Math.max(3,l.r*Z*.75);if(sx<-r||sx>E.W+r||sy<-r||sy>E.H+r)continue;
+  if(dark>.2){const thin=FXS.thin===false?1:Z<3.6?3:Z<4.2?2:1,tk=Math.sqrt(thin);for(let i=0;i<L.length;i++){const l=L[i];if(!ok(l.x)||l.cone||!(l.r<4.5))continue;const dx=l.x-cx,dy=l.y-cy,sx=(cr*dx-sr*dy)*Z+ox2,sy=(sr*dx+cr*dy)*Z+oy2,r=Math.max(3,l.r*Z*.75);if(sx<-r||sx>E.W+r||sy<-r||sy>E.H+r)continue;
     let la=Math.min(1.2,l.a==null?1:l.a);if(thin>1&&l.r<=3&&la<=.4){if((((l.x*7.31+l.y*13.17)|0)&0x7fffffff)%thin)continue;la*=tk}c.globalAlpha=Math.min(1,la*dark*1.1);c.drawImage(lightSpr(l.c),sx-r,sy-r,r*2,r*2)}}
   if(FXS.ltFlush)c.getImageData(0,0,1,1);const tE=PN();
   // frontlys: refleks på asfalten rett foran lyktene og en hvit kjerne
-  if(dark>.25){for(let i=0;i<L.length;i++){const l=L[i];if(!l.cone||!ok(l.x))continue;const sx=(l.x-cx)*Z+ox2,sy=(l.y-cy)*Z+oy2,an=l.cone.a||0,co=Math.cos(an),si=Math.sin(an),r=2.2*Z;if(sx<-60||sx>E.W+60||sy<-60||sy>E.H+60)continue;
+  if(dark>.25){for(let i=0;i<L.length;i++){const l=L[i];if(!l.cone||!ok(l.x))continue;const dx=l.x-cx,dy=l.y-cy,sx=(cr*dx-sr*dy)*Z+ox2,sy=(sr*dx+cr*dy)*Z+oy2,an=(l.cone.a||0)+rr0,co=Math.cos(an),si=Math.sin(an),r=2.2*Z;if(sx<-60||sx>E.W+60||sy<-60||sy>E.H+60)continue;
     const la=Math.min(1,l.a==null?1:l.a);c.globalAlpha=la*dark*.5;c.drawImage(lightSpr('#fff2d8'),sx+co*r*1.4-r*1.5,sy+si*r*1.4-r*1.5,r*3,r*3);c.globalAlpha=la*dark*.8;c.drawImage(lightSpr('#ffffff'),sx-r*.35,sy-r*.35,r*.7,r*.7)}}
   c.restore();if(FXS.ltFlush)c.getImageData(0,0,1,1);const tF=PN(),m=.1;LT.build+=(tB-tA-LT.build)*m;LT.blit+=(tC-tB-LT.blit)*m;LT.bloom+=(tD-tC-LT.bloom)*m;LT.small+=(tE-tD-LT.small)*m;LT.front+=(tF-tE-LT.front)*m;LT.n=nS}
  // dagslys: sterke lys (nitro, eksplosjoner, blink) lyser opp bakken også om dagen (additivt)
- if(dark<.5){const L=W.lights,Z=W.cam.z,cx=W.cam.x,cy=W.cam.y;let s0=false;for(let i=0;i<L.length;i++){const l=L[i];if(!l.day||!ok(l.x))continue;const sx=(l.x-cx)*Z+E.W/2,sy=(l.y-cy)*Z+E.H/2,r=l.r*Z*.6;if(sx<-r||sx>E.W+r||sy<-r||sy>E.H+r)continue;
+ if(dark<.5){const L=W.lights,Z=W.cam.z,cx=W.cam.x,cy=W.cam.y,cr=W.cam.cr,sr=W.cam.sr;let s0=false;for(let i=0;i<L.length;i++){const l=L[i];if(!l.day||!ok(l.x))continue;const dx=l.x-cx,dy=l.y-cy,sx=(cr*dx-sr*dy)*Z+E.W/2,sy=(sr*dx+cr*dy)*Z+E.H/2,r=l.r*Z*.6;if(sx<-r||sx>E.W+r||sy<-r||sy>E.H+r)continue;
    if(!s0){c.save();c.globalCompositeOperation='lighter';s0=true}c.globalAlpha=Math.min(1,(l.a==null?1:l.a)*l.day*.42*(1-dark));c.drawImage(lightSpr(l.c),sx-r,sy-r,r*2,r*2)}if(s0)c.restore()}
  if(!(dark>.004)&&E.noVig)E.noVig=false;
  if(rain>.02)drawRain(c,rain,rdt,dark)}

@@ -1,5 +1,9 @@
 # Endringslogg (Claude)
 
+## 2026-12-24
+- KAMERA: følgekamera som roterer med bilen (dempet fjær, fartsretning + 30 % nese, rolig ved spinn/reset, trekkes mot 90°-steg for ytelse), bilen 66 % ned og aldri over ratt/knapper; ratt nede til venstre som standard (Ratt/Knapper/Pek/Vipp), innstilling Følger bilen/Nord opp. Leder: stereopanorering i skjermrom (audio.js).
+- RESPONS: kvikkere gass og styring – Spire 0–100 3,2 s (før 3,8), styreutslag ~2× raskere, analogt ratt (W.input.steerA), raskere girskift, mindre motorbrems, +5 % grep; AI-utspinn 0,08/løp (før 0,33). Headless fps 54–60 stående/liggende, dag og natt.
+
 ## 2026-12-23
 - Etter ønske fra Ørjan: striper i lufta av (vindlinjer, fartsrus, kjølvann/etterbilder, bakkestriper) og fartsuskarphet av (canvas og WebGL). Brytere: W.render.speedFx.{wind,rush,trail,ground}=1, W.render.post.blur=1.
 - Vindsuset fjernet etter ønske fra Ørjan (audio.js updWorld; W.windSfx=true slår det på igjen). Veibrus og Doppler-sus ved forbikjøring er beholdt.

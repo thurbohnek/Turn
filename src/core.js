@@ -6,7 +6,7 @@ const W={B:72,RW:10,SW:3,N:9,LANE:2.3,PERS:.010,mods:[],t:0,dayLen:720,clock:7.5
  vehicles:[],people:[],animals:[],props:[],buildings:[],blocks:[],nodes:[],edges:[],
  player:{mode:'car',veh:null,ped:null,money:800,x:0,y:0,vx:0,vy:0},
  input:{steer:0,throttle:0,brake:0,hand:false,horn:false,nitro:false,locked:false,mx:0,my:0,run:false,action:false,fire:false,weaponNext:false,throwNow:false,aimx:1,aimy:0},
- cam:{x:0,y:0,z:10,view:{x0:0,y0:0,x1:0,y1:0}},stats:{}};
+ cam:{x:0,y:0,z:10,r:0,cr:1,sr:0,hw:1,hh:1,view:{x0:0,y0:0,x1:0,y1:0}},stats:{}};
 W.SIZE=W.N*W.B;
 
 /* ---------- hjelpefunksjoner ---------- */
@@ -163,7 +163,7 @@ W.drawHighwayHigh=function(c){const H=W.highway;if(!H)return;const v=W.cam.view;
   c.fillStyle='rgba(0,0,0,.25)';c.fillRect(g.x-tx*.9+1.2-hw*Math.abs(nx),g.y-ty*.9+1.2-hw*Math.abs(ny),Math.abs(nx)*2*hw+Math.abs(tx)*1.8,Math.abs(ny)*2*hw+Math.abs(ty)*1.8);
   c.fillStyle='#1f6a3e';c.beginPath();c.moveTo(c0.x,c0.y);c.lineTo(c1.x,c1.y);c.lineTo(c2.x,c2.y);c.lineTo(c3.x,c3.y);c.closePath();c.fill();c.strokeStyle='#e8efe8';c.lineWidth=.14;c.stroke();
   const mx=(c0.x+c1.x+c2.x+c3.x)/4,my=(c0.y+c1.y+c2.y+c3.y)/4,len=Math.hypot(c1.x-c0.x,c1.y-c0.y),ang=Math.atan2(c1.y-c0.y,c1.x-c0.x);
-  c.save();c.translate(mx,my);c.rotate(ang+(Math.cos(ang)<-1e-3||(Math.abs(Math.cos(ang))<1e-3&&Math.sin(ang)<0)?Math.PI:0));c.fillStyle='#ffffff';c.font='800 1.15px system-ui,sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText(g.txt,0,.05,len*.9);c.restore()}};
+  c.save();c.translate(mx,my);{const as=ang+(W.cam.r||0);c.rotate(ang+(Math.cos(as)<-1e-3||(Math.abs(Math.cos(as))<1e-3&&Math.sin(as)<0)?Math.PI:0))}c.fillStyle='#ffffff';c.font='800 1.15px system-ui,sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText(g.txt,0,.05,len*.9);c.restore()}};
 /* Murer: steinmurer rundt gårder, betongmurer rundt industri, lave murer rundt parker. Spots {type:'mur',x0,y0,x1,y1,mat,h}. */
 W.buildWalls=function(){for(const k of W.blocks){const mat=k.d==='industry'?'betong':k.d==='farm'?'stein':k.d==='park'?'tegl':null;if(!mat)continue;const o=.4,x0=k.ix0+o,y0=k.iy0+o,x1=k.ix1-o,y1=k.iy1-o,h=mat==='betong'?2.6:mat==='stein'?1.2:1,g=8;
   const seg=(ax,ay,bx,by)=>W.propSpots.push({type:'mur',x0:ax,y0:ay,x1:bx,y1:by,mat,h,thick:mat==='betong'?.5:.7});
@@ -321,7 +321,7 @@ W.step=function(dt){W.t+=dt;W.clock=(W.clock+dt*24/W.dayLen)%24;W.lights.length=
  P.x=tx;P.y=ty;P.vx=vx;P.vy=vy;
  for(const t of W.toasts)t.t+=dt;W.toasts=W.toasts.filter(t=>t.t<4)};
 W.updatePlayerControl=function(){W.mergeInput();const I=W.input,P=W.player;
- if(P.mode==='car'&&P.veh){if(I.locked)P.veh.ctrl={throttle:I.throttle,brake:1,steer:0,hand:true,nitro:false};else P.veh.ctrl={throttle:I.throttle,brake:I.brake,steer:I.steer,hand:I.hand,nitro:!!I.nitro};if((P.veh._dead||P.veh.wrecked)&&!W.raceMode){if(W.exitVehicle)W.exitVehicle(true)}}
+ if(P.mode==='car'&&P.veh){if(I.locked)P.veh.ctrl={throttle:I.throttle,brake:1,steer:0,hand:true,nitro:false};else P.veh.ctrl={throttle:I.throttle,brake:I.brake,steer:I.steer,hand:I.hand,nitro:!!I.nitro,steerA:I.steerA};if((P.veh._dead||P.veh.wrecked)&&!W.raceMode){if(W.exitVehicle)W.exitVehicle(true)}}
  else if(P.mode==='foot'&&P.ped){P.ped.ctrl={mx:I.mx,my:I.my,run:I.run}}
  else if(P.dbg){P.dbg.applyForceToCenter(PL.Vec2(I.mx*400,I.my*400),true)}
  if(I.action){I.action=false;if(W.raceMode){}else if(P.mode==='car'&&W.exitVehicle)W.exitVehicle(false);else if(P.mode==='foot'&&W.enterNearestVehicle)W.enterNearestVehicle()}
@@ -339,10 +339,22 @@ W.updateDown=function(rdt){const P=W.player;if(P.downT==null)return;P.downT+=rdt
  if(W.spawnPerson){P.ped=W.spawnPerson(h.door.x,h.door.y,{player:true});P.mode='foot'}W.toast('Du våknet på sykehuset · regning '+bill+' kr','#ffd166');W.event('respawn',h.door.x,h.door.y,10)}};
 /* ---------- kamera og rendering ---------- */
 W.updateCam=function(rdt){W.updateDown(rdt);if(W.camDirector&&W.camDirector.active){W.camDirector.update(rdt);return}const P=W.player,sp=Math.hypot(P.vx,P.vy),zm=W.zoomMul||1,base=zm*Math.min(E.W,E.H)/40*(P.mode==='car'?1:1.85),z=base*E.clamp(1.3-sp/40,.5,1.3);W.cam.z=E.damp(W.cam.z,z,1.6,rdt);
- W.cam.x=E.damp(W.cam.x,P.x+P.vx*.45,4,rdt);W.cam.y=E.damp(W.cam.y,P.y+P.vy*.45,4,rdt);const hw=E.W/2/W.cam.z,hh=E.H/2/W.cam.z;W.cam.view={x0:W.cam.x-hw,y0:W.cam.y-hh,x1:W.cam.x+hw,y1:W.cam.y+hh}};
-W.inView=(x,y,r)=>{const v=W.cam.view;r=r||0;return x+r>v.x0&&x-r<v.x1&&y+r>v.y0&&y-r<v.y1};
-W.toScreen=(x,y)=>({x:(x-W.cam.x)*W.cam.z+E.W/2,y:(y-W.cam.y)*W.cam.z+E.H/2});
-W.toWorld=(sx,sy)=>({x:(sx-E.W/2)/W.cam.z+W.cam.x,y:(sy-E.H/2)/W.cam.z+W.cam.y});
+ W.cam.x=E.damp(W.cam.x,P.x+P.vx*.45,4,rdt);W.cam.y=E.damp(W.cam.y,P.y+P.vy*.45,4,rdt);W.cam.r=0;W.camSet()};
+/* KAMERA: skjermrotasjon W.cam.r (skjerm = Rot(r)·(verden − cam)·z + midten). r = 0 → nord opp (som før, samme kodevei).
+   W.camSet() regner cos/sin og utsnittet (AABB av det roterte skjermrektangelet) – kalles etter hver endring av W.cam. */
+W.camSet=function(){const C=W.cam,z=C.z,r=C.r||0;C.cr=Math.cos(r);C.sr=Math.sin(r);if(Math.abs(C.sr)<1e-6){C.sr=0;C.cr=C.cr<0?-1:1}else if(Math.abs(C.cr)<1e-6){C.cr=0;C.sr=C.sr<0?-1:1} /* nøyaktige 0/±1 ved 90°-steg: rektangler forblir rektangler (rask vei i Skia) */const hw=E.W/2/z,hh=E.H/2/z,ac=Math.abs(C.cr),as=Math.abs(C.sr),ex=ac*hw+as*hh,ey=as*hw+ac*hh;C.hw=hw;C.hh=hh;C.view={x0:C.x-ex,y0:C.y-ey,x1:C.x+ex,y1:C.y+ey}};
+W.inView=(x,y,r)=>{const C=W.cam;r=r||0;if(!C.sr&&C.cr===1){const v=C.view;return x+r>v.x0&&x-r<v.x1&&y+r>v.y0&&y-r<v.y1}const dx=x-C.x,dy=y-C.y,u=C.cr*dx-C.sr*dy,w=C.sr*dx+C.cr*dy;return u<C.hw+r&&u>-C.hw-r&&w<C.hh+r&&w>-C.hh-r};
+W.toScreen=(x,y)=>{const C=W.cam,dx=x-C.x,dy=y-C.y;return{x:(C.cr*dx-C.sr*dy)*C.z+E.W/2,y:(C.sr*dx+C.cr*dy)*C.z+E.H/2}};
+W.toWorld=(sx,sy)=>{const C=W.cam,u=(sx-E.W/2)/C.z,w=(sy-E.H/2)/C.z;return{x:C.cr*u+C.sr*w+C.x,y:-C.sr*u+C.cr*w+C.y}};
+// verden → lagpiksler for et skjermjustert lag med skala k (px/m) og origo (ox,oy) = der kameraets midtpunkt havner i laget
+W.camMat=function(k,ox,oy){const C=W.cam,a=k*C.cr,b=k*C.sr,c=-k*C.sr,d=k*C.cr;return[a,b,c,d,ox-(a*C.x+c*C.y),oy-(b*C.x+d*C.y)]};
+// full verdenstransform (dpr, risting, rotasjon, zoom) – for moduler som tegner i verden etter at kjernen har gjenopprettet konteksten
+W.camApply=function(c,z){const C=W.cam;z=z==null?C.z:z;c.setTransform(E.dpr,0,0,E.dpr,0,0);c.translate(E.W/2+(E.sx||0),E.H/2+(E.sy||0));if(E.sr)c.rotate(E.sr);if(C.r)c.transform(C.cr,C.sr,-C.sr,C.cr,0,0);c.scale(z,z);c.translate(-C.x,-C.y)};
+// blit av et skjermjustert lag (matrise M = verden → lag) inn i c med c sin nåværende verdenstransform. runs(fn) gir fliser (sx,sy,sw,sh) i lagpiksler.
+// Når sammensetningen er akseparallell (vanlig: samme rotasjon i lag og verden) tegnes det med identitetstransform og rektangler (billig, kan bli 1:1).
+W.layerBlit=function(c,cv,M,runs){const T=c.getTransform(),det=M[0]*M[3]-M[1]*M[2];if(!det)return;const ia=M[3]/det,ib=-M[1]/det,ic=-M[2]/det,id=M[0]/det,ie=-(ia*M[4]+ic*M[5]),iff=-(ib*M[4]+id*M[5]);
+ const A=T.a*ia+T.c*ib,B=T.b*ia+T.d*ib,Cc=T.a*ic+T.c*id,D=T.b*ic+T.d*id,Ee=T.a*ie+T.c*iff+T.e,F=T.b*ie+T.d*iff+T.f;
+ c.save();if(Math.abs(B)<1e-6&&Math.abs(Cc)<1e-6){c.setTransform(1,0,0,1,0,0);runs((sx,sy,sw,sh)=>c.drawImage(cv,sx,sy,sw,sh,A*sx+Ee,D*sy+F,A*sw,D*sh))}else{c.setTransform(A,B,Cc,D,Ee,F);runs((sx,sy,sw,sh)=>c.drawImage(cv,sx,sy,sw,sh,sx,sy,sw,sh))}c.restore()};
 W.persp=(x,y,h)=>({x:x+(x-W.cam.x)*h*W.PERS,y:y+(y-W.cam.y)*h*W.PERS});
 /* Ytelse: hver piksel fylles helst én gang (gress bare når utsnittet går utenfor byen, fortau som ramme rundt kvartalet). */
 W.drawGround=function(c){const v=W.cam.view,B=W.B,RW=W.RW,m=4;if(v.x0-m<-RW/2||v.y0-m<-RW/2||v.x1+m>W.SIZE+RW/2||v.y1+m>W.SIZE+RW/2){c.fillStyle='#2a3b26';c.fillRect(v.x0-5,v.y0-5,v.x1-v.x0+10,v.y1-v.y0+10)}
@@ -355,9 +367,10 @@ W.drawGround=function(c){const v=W.cam.view,B=W.B,RW=W.RW,m=4;if(v.x0-m<-RW/2||v
  c.strokeStyle='rgba(240,220,120,.75)';c.lineWidth=.18;c.setLineDash([3,3]);c.beginPath();
  for(let j=0;j<=W.N;j++){const y=j*B;if(y<v.y0-RW||y>v.y1+RW)continue;for(let i=0;i<W.N;i++){const x0=i*B+RW/2+1,x1=(i+1)*B-RW/2-1;if(x1<v.x0||x0>v.x1)continue;c.moveTo(x0,y);c.lineTo(x1,y)}}
  for(let i=0;i<=W.N;i++){const x=i*B;if(x<v.x0-RW||x>v.x1+RW)continue;for(let j=0;j<W.N;j++){const y0=j*B+RW/2+1,y1=(j+1)*B-RW/2-1;if(y1<v.y0||y0>v.y1)continue;c.moveTo(x,y0);c.lineTo(x,y1)}}c.stroke();c.setLineDash([]);
+ const rot=!!(W.cam.sr&&W.cam.cr); // KAMERA: skrått kamera → fotgjengerfelt som én sti per felt (hvert fillRect blir ellers en egen sti)
  c.fillStyle='rgba(235,235,235,.8)';for(const n of W.nodes){if(!W.inView(n.x,n.y,12))continue;const h=RW/2;
   for(const [dx,dy] of[[0,-1],[0,1],[-1,0],[1,0]]){const has=n.nb.some(id=>{const m=W.nodes[id];return Math.sign(m.x-n.x)===dx&&Math.sign(m.y-n.y)===dy});if(!has)continue;
-   const cx=n.x+dx*(h+1.6),cy=n.y+dy*(h+1.6);for(let s=-h+.6;s<h-.4;s+=1.1){if(dx===0)c.fillRect(n.x+s,cy-.9,.55,1.8);else c.fillRect(cx-.9,n.y+s,1.8,.55)}
+   const cx=n.x+dx*(h+1.6),cy=n.y+dy*(h+1.6);if(rot){c.beginPath();for(let s=-h+.6;s<h-.4;s+=1.1){if(dx===0)c.rect(n.x+s,cy-.9,.55,1.8);else c.rect(cx-.9,n.y+s,1.8,.55)}c.fill()}else for(let s=-h+.6;s<h-.4;s+=1.1){if(dx===0)c.fillRect(n.x+s,cy-.9,.55,1.8);else c.fillRect(cx-.9,n.y+s,1.8,.55)}
    if(n.signal){const sx=n.x+dx*(h+.3),sy=n.y+dy*(h+.3);c.fillStyle='rgba(255,255,255,.9)';if(dx===0)c.fillRect(dy<0?n.x-h:n.x,sy-.15,h,.3);else c.fillRect(sx-.15,dx>0?n.y-h:n.y,.3,h);c.fillStyle='rgba(235,235,235,.8)'}}}};
 W.drawSignals=function(c){for(const n of W.nodes){if(!n.signal||!W.inView(n.x,n.y,10))continue;const h=W.RW/2+.8;
  for(const [dx,dy,ax] of[[1,-1,'ns'],[-1,1,'ns'],[-1,-1,'ew'],[1,1,'ew']]){const x=n.x+dx*h,y=n.y+dy*h,s=W.signal(n.id,ax);c.fillStyle='#1a1a1a';c.fillRect(x-.35,y-.35,.7,.7);const col=s==='g'?'#3dff7a':s==='y'?'#ffd23d':'#ff3d3d';c.fillStyle=col;c.beginPath();c.arc(x,y,.26,0,7);c.fill();W.light(x,y,2.2,col,.5)}}};
@@ -400,19 +413,70 @@ W.ctrlRects=function(){const w=E.W,h=E.H,s=Math.min(80,w*.2),car=W.player.mode==
  if(car)return{gas:{x:w-s-14,y:h-s-18,w:s,h:s,l:'GASS'},brems:{x:w-2*s-24,y:h-s*.8-18,w:s,h:s*.8,l:'BREMS'},hand:{x:w-s-14,y:h-2*s-30,w:s,h:s*.75,l:'HÅNDBR.'},act:{x:w-2*s-24,y:h-2*s-22,w:s,h:s*.75,l:'UT'},fire:{x:w-3*s-34,y:h-2*s-22,w:s*.8,h:s*.75,l:'SKYT'},horn:{x:w-3*s-34,y:h-s*.7-18,w:s*.8,h:s*.7,l:'TUT'}};
  return{fire:{x:w-s*1.25-14,y:h-s*1.25-18,w:s*1.25,h:s*1.25,l:'SKYT'},wep:{x:w-2*s-34,y:h-s*.8-18,w:s*.75,h:s*.8,l:'VÅPEN'},act:{x:w-s-14,y:h-2*s-40,w:s,h:s*.7,l:'INN'},jump:{x:w-2*s-34,y:h-2*s-24,w:s*.75,h:s*.7,l:'KAST'}}};
 W.touchDown=function(x,y,id){const R=W.ctrlRects();for(const k in R)if(E.inR(R[k],x,y)){W.ui.btn[id]=k;if(k==='act')W.input.action=true;if(k==='wep')W.input.weaponNext=true;if(k==='jump')W.input.throwNow=true;W.applyButtons();return true}
+ if(W.player.mode==='car'&&W.steerTouchDown(x,y,id))return true;
  if(x<E.W*.55&&y>E.H*.35){W.ui.stick={id,ox:x,oy:y,x,y};W.applyStick();return true}return false};
-W.touchMove=function(x,y,id){const s=W.ui.stick;if(s&&s.id===id){s.x=x;s.y=y;const dx=x-s.ox,dy=y-s.oy,m=Math.hypot(dx,dy);if(m>70){s.ox=x-dx/m*70;s.oy=y-dy/m*70}W.applyStick()}else if(W.ui.btn[id]){const R=W.ctrlRects();let k2=null;for(const k in R)if(E.inR(R[k],x,y))k2=k;if(k2&&k2!=='act'&&k2!=='wep'&&k2!=='jump')W.ui.btn[id]=k2;W.applyButtons()}};
-W.touchUp=function(x,y,id){if(W.ui.stick&&W.ui.stick.id===id){W.ui.stick=null;W.applyStick()}if(W.ui.btn[id]){delete W.ui.btn[id];W.applyButtons()}};
+W.touchMove=function(x,y,id){if(W.steerTouchMove(x,y,id))return;const s=W.ui.stick;if(s&&s.id===id){s.x=x;s.y=y;const dx=x-s.ox,dy=y-s.oy,m=Math.hypot(dx,dy);if(m>70){s.ox=x-dx/m*70;s.oy=y-dy/m*70}W.applyStick()}else if(W.ui.btn[id]){const R=W.ctrlRects();let k2=null;for(const k in R)if(E.inR(R[k],x,y))k2=k;if(k2&&k2!=='act'&&k2!=='wep'&&k2!=='jump')W.ui.btn[id]=k2;W.applyButtons()}};
+W.touchUp=function(x,y,id){W.steerTouchUp(x,y,id);if(W.ui.stick&&W.ui.stick.id===id){W.ui.stick=null;W.applyStick()}if(W.ui.btn[id]){delete W.ui.btn[id];W.applyButtons()}};
 W.applyStick=function(){const s=W.ui.stick,I=W.input;if(!s){I._sx=0;I._sy=0}else{const dx=s.x-s.ox,dy=s.y-s.oy,m=Math.hypot(dx,dy),r=55,k=Math.min(1,m/r);I._sx=m>4?dx/m*k:0;I._sy=m>4?dy/m*k:0}W.mergeInput()};
 W.applyButtons=function(){const on=new Set(Object.values(W.ui.btn));W.input._gas=on.has('gas');W.input._brk=on.has('brems');W.input._hand=on.has('hand');W.input._horn=on.has('horn');W.input._fire=on.has('fire');W.input._nitro=on.has('nitro');W.mergeInput()};
 W.keys={};W.key=function(code,d){W.keys[code]=d;if(d&&(code==='Minus'||code==='NumpadSubtract'))W.setZoom(W.zoomMul/1.25);if(d&&(code==='Equal'||code==='NumpadAdd'))W.setZoom(W.zoomMul*1.25);if(d&&(code==='KeyE'||code==='KeyF'||code==='Enter'))W.input.action=true;if(d&&(code==='KeyQ'||code==='Tab'))W.input.weaponNext=true;if(d&&code==='KeyG')W.input.throwNow=true;W.mergeInput()};
+/* ---------- KAMERA: ratt (analogt), styreknapper og vipping ----------
+   W.settings.steer: 'ratt' | 'knapper' | 'retning' (pek-og-kjør) | 'vipp' | 'klassisk' (gammel stikke). Rattet står nede til venstre; dra rundt felgen
+   (≈105° = fullt utslag) eller sideveis fra navet/utenfor felgen (65 px = fullt). Liten dødsone og myk kurve; fjærer tilbake når du slipper. */
+W.steerMode=()=>{const s=W.settings.steer;return s==='ratt'?'ratt':s==='knapper'?'knapper':s==='vipp'?'vipp':s==='retning'?'pek':'klassisk'};
+W.wheel={g:null,raw:0,out:0,vis:0,t:0,full:105*Math.PI/180,lat:65,dz:.035,exp:1.3};
+W.ui.sbtn={};W.ui.sbtnOn={l:false,r:false};
+W.wheelGeom=function(){const land=E.W>E.H*1.15,R=Math.round(Math.max(44,Math.min(62,E.W*.16,E.H*.17))),cx=R+20,cy=E.H-R-(land?20:30);return{cx,cy,R,land}};
+W.steerBtnRects=function(){const land=E.W>E.H*1.15,w=Math.round(Math.min(78,E.W*.2,E.H*.22)),h=Math.round(w*1.05),y=E.H-h-(land?16:22);return{l:{x:14,y,w,h,l:'◀'},r:{x:14+w+12,y,w,h,l:'▶'}}};
+W.steerCurve=function(u){const Wh=W.wheel,m=Math.abs(u);if(m<=Wh.dz)return 0;const k=Math.min(1,(m-Wh.dz)/(1-Wh.dz));return (u<0?-1:1)*Math.pow(k,Wh.exp)};
+W.steerTouchDown=function(x,y,id){const sm=W.steerMode();
+ if(sm==='knapper'){const B=W.steerBtnRects();for(const k of['l','r'])if(E.inR(B[k],x,y)){W.ui.sbtn[id]=k;W.applySteerBtns();return true}return false}
+ if(sm!=='ratt'&&sm!=='vipp')return false;const G=W.wheelGeom(),d=Math.hypot(x-G.cx,y-G.cy);
+ // grepssone: rattet + romslig område rundt (venstre del av skjermen nede), ikke over HUD
+ if(!(d<G.R*1.5||x<Math.min(E.W*.46,G.cx+G.R*2.3)&&y>G.cy-G.R*2.1))return false;
+ const Wh=W.wheel;Wh.g={id,x0:x,y0:y,mode:d>G.R*.42&&d<G.R*1.45?'rot':'lat',a:Math.atan2(y-G.cy,x-G.cx),acc:0,base:Wh.raw};W.mergeInput();return true};
+W.steerTouchMove=function(x,y,id){const sb=W.ui.sbtn[id];if(sb){const B=W.steerBtnRects();for(const k of['l','r'])if(E.inR(B[k],x,y))W.ui.sbtn[id]=k;W.applySteerBtns();return true}
+ const Wh=W.wheel,g=Wh.g;if(!g||g.id!==id)return false;const G=W.wheelGeom();
+ if(g.mode==='rot'){const d=Math.hypot(x-G.cx,y-G.cy),a=Math.atan2(y-G.cy,x-G.cx);if(d>G.R*.22){g.acc+=E.angDiff(g.a,a);g.a=a}
+  const lo=(-1-g.base)*Wh.full,hi=(1-g.base)*Wh.full;g.acc=E.clamp(g.acc,lo,hi);Wh.raw=E.clamp(g.base+g.acc/Wh.full,-1,1)}
+ else Wh.raw=E.clamp(g.base+(x-g.x0)/Wh.lat,-1,1);
+ W.mergeInput();return true};
+W.steerTouchUp=function(x,y,id){if(W.ui.sbtn[id]){delete W.ui.sbtn[id];W.applySteerBtns()}const g=W.wheel.g;if(g&&g.id===id){W.wheel.g=null;W.mergeInput()}};
+W.applySteerBtns=function(){const v=Object.values(W.ui.sbtn);W.ui.sbtnOn={l:v.includes('l'),r:v.includes('r')};W.mergeInput()};
+// per bilde (kalles fra mergeInput): fjær tilbake til midten når rattet slippes, vipping, utgang med kurve
+W.steerTick=function(){const Wh=W.wheel,dt=E.clamp(E.rt-(Wh.t||E.rt),0,.1);Wh.t=E.rt;const sm=W.steerMode();
+ if(!Wh.g){if(sm==='vipp'&&W.tilt.ok){Wh.raw=E.damp(Wh.raw,E.clamp(W.tilt.g/(W.tilt.span||.42),-1,1),22,dt)}else if(dt>0){Wh.raw=E.damp(Wh.raw,0,17,dt);if(Math.abs(Wh.raw)<.004)Wh.raw=0}}
+ Wh.out=W.steerCurve(Wh.raw);Wh.vis=Wh.raw};
+// vipping: tyngdekraftens komponent langs skjermens x-akse (fra deviceorientation β/γ og skjermorienteringen); iOS krever tillatelse fra et trykk
+W.tilt={ok:false,g:0,span:.42,lis:null};
+W.tiltEnable=function(){try{const D=window.DeviceOrientationEvent;if(D&&typeof D.requestPermission==='function'){D.requestPermission().then(r=>{if(r==='granted')W.tiltListen()}).catch(()=>{})}else W.tiltListen()}catch(e){}};
+W.tiltListen=function(){if(W.tilt.lis)return;W.tilt.lis=e=>{if(e.beta==null||e.gamma==null)return;const b=e.beta*Math.PI/180,g=e.gamma*Math.PI/180,gx=Math.sin(g)*Math.cos(b),gy=-Math.sin(b),
+  th=(((screen.orientation&&screen.orientation.angle)!=null?screen.orientation.angle:(window.orientation||0))||0)*Math.PI/180;W.tilt.g=gx*Math.cos(th)-gy*Math.sin(th);W.tilt.ok=true};addEventListener('deviceorientation',W.tilt.lis)};
+if(W.settings.steer==='vipp')W.tiltListen();
+// tegning (skjermrom): rattet roterer med utslaget; styreknapper
+W.drawSteerUI=function(c){const sm=W.steerMode();
+ if(sm==='knapper'){const B=W.steerBtnRects(),on=W.ui.sbtnOn;for(const k of['l','r']){const r=B[k],p=on[k];c.save();c.globalAlpha=p?.85:.5;c.fillStyle=p?'#ffffff':'rgba(10,12,18,.55)';E.rr(c,r.x,r.y,r.w,r.h,18);c.fill();c.globalAlpha=p?1:.8;c.strokeStyle='#ffffff';c.lineWidth=2.2;c.stroke();c.restore();E.txt(r.l,r.x+r.w/2,r.y+r.h/2+1,24,p?'#0a0c12':'#ffffff','center',900,p?1:.85)}return true}
+ if(sm!=='ratt'&&sm!=='vipp')return false;const G=W.wheelGeom(),Wh=W.wheel,held=!!Wh.g,ang=Wh.vis*Wh.full,R=G.R;
+ c.save();c.translate(G.cx,G.cy);
+ // utslagsbue bak rattet (viser hvor mye du styrer)
+ if(Math.abs(Wh.out)>.02){c.globalAlpha=.55;c.strokeStyle='#ffd166';c.lineWidth=4;c.lineCap='round';c.beginPath();c.arc(0,0,R+7,-Math.PI/2,-Math.PI/2+Wh.out*Wh.full,Wh.out<0);c.stroke()}
+ c.rotate(ang);c.globalAlpha=held?.62:.4;c.lineCap='round';
+ c.strokeStyle='rgba(8,10,16,.55)';c.lineWidth=15;c.beginPath();c.arc(0,0,R-7,0,Math.PI*2);c.stroke();
+ c.strokeStyle='#ffffff';c.lineWidth=9;c.beginPath();c.arc(0,0,R-7,0,Math.PI*2);c.stroke();
+ c.lineWidth=7;c.beginPath();c.moveTo(-R*.26,0);c.lineTo(-R+9,0);c.moveTo(R*.26,0);c.lineTo(R-9,0);c.moveTo(0,R*.26);c.lineTo(0,R-9);c.stroke();
+ c.fillStyle='rgba(10,12,18,.6)';c.beginPath();c.arc(0,0,R*.27,0,Math.PI*2);c.fill();c.lineWidth=2;c.stroke();
+ c.globalAlpha=held?.95:.7;c.fillStyle='#ff6a2a';E.rr(c,-5,-R-1,10,12,3);c.fill();
+ c.restore();if(sm==='vipp'&&!W.tilt.ok)E.txt('VIPP: ingen sensor – bruk rattet',G.cx+R+12,G.cy+R-4,10,'rgba(255,255,255,.6)','left',700);return true};
 /* Retningsstyring: pek med venstre tommel dit bilen skal; bilen svinger, gasser, bremser og rygger selv. Knappene overstyrer. */
-W.mergeInput=function(){const I=W.input,K=W.keys,kx=(K.ArrowRight||K.KeyD?1:0)-(K.ArrowLeft||K.KeyA?1:0),ky=(K.ArrowDown||K.KeyS?1:0)-(K.ArrowUp||K.KeyW?1:0),P=W.player,car=P.mode==='car';
- const sx=I._sx||0,sy=I._sy||0,m=Math.hypot(sx,sy);I.steer=0;I.throttle=0;I.brake=0;
- if(car&&W.settings.steer==='retning'&&m>.22&&P.veh){const a=P.veh.a||0,want=Math.atan2(sy,sx),d=E.angDiff(a,want),sp=Math.hypot(P.vx,P.vy),fwd=(P.vx*Math.cos(a)+P.vy*Math.sin(a));
+W.mergeInput=function(){W.steerTick();const I=W.input,K=W.keys,kx=(K.ArrowRight||K.KeyD?1:0)-(K.ArrowLeft||K.KeyA?1:0),ky=(K.ArrowDown||K.KeyS?1:0)-(K.ArrowUp||K.KeyW?1:0),P=W.player,car=P.mode==='car';
+ const sx=I._sx||0,sy=I._sy||0,m=Math.hypot(sx,sy);I.steer=0;I.throttle=0;I.brake=0;const sm=W.steerMode();I.steerMode=sm;I.steerA=undefined;
+ // KAMERA: ratt/vipp = analogt utslag (W.input.steerA), knapper = digitalt; tastene legges oppå (og gjør styringen digital så lenge rattet står i midten)
+ if(car&&(sm==='ratt'||sm==='vipp')){const a=W.wheel.out;I.steerA=a;I.steer=a;if(kx&&Math.abs(a)<.05){I.steerMode='knapper';I.steerA=undefined}}
+ else if(car&&sm==='knapper'){const L=W.ui.sbtnOn;I.steer=(L.r?1:0)-(L.l?1:0)}
+ else if(car&&W.settings.steer==='retning'&&m>.22&&P.veh){const a=P.veh.a||0,want=Math.atan2(sy,sx)-(W.cam.r||0),d=E.angDiff(a,want),sp=Math.hypot(P.vx,P.vy),fwd=(P.vx*Math.cos(a)+P.vy*Math.sin(a));
   if(Math.abs(d)<2.2||sp>9&&fwd>0){I.steer=E.clamp(d*1.6,-1,1);I.throttle=m*E.clamp(1.15-Math.abs(d)/2.4,.25,1);if(Math.abs(d)>1.5&&fwd>12){I.throttle=.2;I.brake=.5}}
   else{const d2=E.angDiff(a+Math.PI,want);I.steer=E.clamp(-d2*1.6,-1,1);I.brake=1}I._auto=true}
- else{I._auto=false;I.steer=sx;if(car){if(sy<-.35)I.throttle=Math.min(1,-sy*1.3);if(sy>.45)I.brake=1}}
+ else{I._auto=false;if(!(car&&(sm==='ratt'||sm==='vipp'||sm==='knapper')))I.steer=sx;if(car){if(sy<-.35)I.throttle=Math.min(1,-sy*1.3);if(sy>.45)I.brake=1}}
  I.steer=E.clamp(I.steer+kx,-1,1);if(I._gas||K.ArrowUp||K.KeyW)I.throttle=1;if(I._brk||K.ArrowDown||K.KeyS)I.brake=1;
  I.hand=!!(I._hand||K.Space);I.nitro=!!(I._nitro||K.ShiftLeft||K.ShiftRight||K.KeyN);I.horn=!!(I._horn||K.KeyH);I.fire=!!(I._fire||K.KeyJ||K.ControlLeft);
  I.mx=E.clamp(sx+kx,-1,1);I.my=E.clamp(sy+ky,-1,1);I.run=Math.hypot(I.mx,I.my)>.85||(!W.raceMode&&!!K.ShiftLeft);
@@ -421,6 +485,7 @@ W.drawControls=function(c){const R=W.ctrlRects(),on=new Set(Object.values(W.ui.b
  for(const k in R){const r=R[k],p=on.has(k),col=k==='fire'?'#ff6a5a':'#ffffff';c.globalAlpha=p?.55:.26;c.fillStyle=col;E.rr(c,r.x,r.y,r.w,r.h,16);c.fill();c.globalAlpha=p?1:.6;c.strokeStyle=col;c.lineWidth=2;c.stroke();
   let lab=r.l;if(k==='wep'&&W.weaponName)lab=W.weaponName();E.txt(lab,r.x+r.w/2,r.y+r.h/2,Math.min(13,r.w*.17),'#ffffff','center',800,p?1:.85);c.globalAlpha=1}
  const s=W.ui.stick;if(s){c.globalAlpha=.25;c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();c.arc(s.ox,s.oy,55,0,7);c.stroke();const dx=s.x-s.ox,dy=s.y-s.oy,m=Math.hypot(dx,dy),k=m>55?55/m:1;c.globalAlpha=.45;c.fillStyle='#fff';c.beginPath();c.arc(s.ox+dx*k,s.oy+dy*k,22,0,7);c.fill();c.globalAlpha=1}
+ else if(car&&W.drawSteerUI(c)){}
  else{c.globalAlpha=.18;c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();c.arc(84,E.H-110,48,0,7);c.stroke();E.txt(car?(W.settings.steer==='retning'?'PEK DIT DU VIL':'◀ STYR ▶'):'GÅ',84,E.H-110,10,'#fff','center',800,.55);c.globalAlpha=1}};
 
 /* ---------- kameraregissør (racing): fart-zoom, framoverblikk, rykk, risting, sakte film, fokus og filmatiske klipp ----------
@@ -432,28 +497,61 @@ W.camDirector={active:false,z:10,x:0,y:0,lx:0,ly:0,pz:1,pzT:0,pzD:0,pzA:1,focusE
  smOk(gap){if(W.t-(this.smT==null?-99:this.smT)<gap)return false;this.smT=W.t;return true}, // sakte film sjeldnere: farten skal ikke stoppe opp hele tida
  focus(ent,t,zoom){this.focusE=ent;this.focusT=t||1.5;this.focusZ=zoom||1.25},
  cinematic(name,o){o=o||{};if(!name||name==='none'){this.cin=null;return}this.cin=Object.assign({name,t:0},o)},
- reset(x,y){this.x=this.lx=x;this.y=this.ly=y;this.csx=this.csy=null;this.hd=null;this.unlockT=0;this.cin=null;this.focusE=null;this.focusT=0;this.pzT=0;this.seen=W.t;this.z=this.base()*1.1},
+ reset(x,y){this.x=this.lx=x;this.y=this.ly=y;this.csx=this.csy=null;this.hd=null;this.th=-Math.PI/2;this.om=0;this.ffr=0;this.tgtP=null;this.kick=0;this.kv=0;W.cam.r=0;this.unlockT=0;this.cin=null;this.focusE=null;this.focusT=0;this.pzT=0;this.seen=W.t;this.z=this.base()*1.1},
  base(){return (W.zoomMul||1)*Math.min(E.W,E.H)/40},
  onEvent(e){const P=W.player,pv=P.veh,mine=e.veh===pv||e.ent===pv;
   // sakte film og fokus bare på spillerens egne høydepunkter (stor egen krasj, eget hopp, målgang/fotofinish) – og sjelden
   switch(e.type){
-   case 'nitro_on':if(mine&&W.t-(this.nitT==null?-99:this.nitT)>=2&&(pv.nitro==null||pv.nitro>.12)){this.nitT=W.t;this.punch(.84,.7);this.shake(.18);if(W.render&&W.render.blurBoost)W.render.blurBoost(1.1,.8);if(W.fx.speedLines)W.fx.speedLines(1.4)}break;
+   case 'nitro_on':if(mine&&W.t-(this.nitT==null?-99:this.nitT)>=2&&(pv.nitro==null||pv.nitro>.12)){this.nitT=W.t;this.punch(.84,.7);this.kickUp(260);this.shake(.18);if(W.render&&W.render.blurBoost)W.render.blurBoost(1.1,.8);if(W.fx.speedLines)W.fx.speedLines(1.4)}break;
    case 'crash':{const d=Math.hypot(e.x-this.x,e.y-this.y);if(d>60)break;const m=(e.ent&&e.ent.mass)||1400,dv=(e.imp||0)/m;
     if(mine||e.other===pv){this.shake(E.clamp(dv/30,.05,.7));if(dv>18&&this.smOk(15)){this.slowmo(.4,.45);this.punch(1.14,.7)}else if(dv>11)this.punch(1.08,.45)}
     else if(dv>14&&d<30)this.shake(E.clamp(dv/80,.04,.15));break}
    case 'jump':if(mine){const js=pv&&pv.speed?pv.speed():0;if(js>24&&W.t-(this.jmpT==null?-99:this.jmpT)>30&&this.smOk(12)){this.jmpT=W.t;this.slowmo(.62,.45)}this.punch(1.1,.9)}break; // hopp: sakte film bare i stor fart og høyst hvert 30. s
+   case 'perfect_start':if(mine){this.kickUp(280);this.punch(.9,.6)}break;
+   case 'reset':case 'respawn':if(mine)this.calmT=1.6;break;
    case 'land':if(mine)this.shake(E.clamp((e.imp||4)/25,.08,.45));break;
    case 'near_miss':if(mine)this.punch(1.04,.4);break;
    case 'overtake':if(mine)this.punch(.97,.4);break;
    case 'photo_finish':{const o=e.other;if(e.veh===pv||o===pv){this.slowmo(.2,1.3);this.punch(1.3,1.6)}break}
    case 'wrecked':if(e.veh===pv&&this.smOk(10)){this.slowmo(.35,.6);this.focus(e.veh,1,1.25)}break;
    case 'explosion':{const d=Math.hypot(e.x-this.x,e.y-this.y);if(d<50)this.shake(E.clamp(.6-d/90,.1,.6));break}}},
+ /* KAMERA: rotasjon. this.th = verdensretningen som vises opp på skjermen (W.cam.r = −π/2 − th). Følgemodus (W.camFollow, bare i løp med bane):
+    mål = nesa blandet med fartsretningen (sladd vises som at bilen står på skrå), kritisk dempet fjær med framkobling av svingraten (lite etterslep i
+    lange svinger), tak på vinkelfart og -akselerasjon (ingen rykk ved krasj), holder retningen i spinn og finner den rolig igjen etter reset. Ellers: nord opp. */
+ followOn(){return !!(W.raceMode&&W.track&&W.camFollow!==false)},
+ updRot(rdt,pv,sp,vx,vy){if(this.th==null){this.th=-Math.PI/2;this.om=0}if(!(rdt>0)){W.cam.r=this.snapR(-Math.PI/2-this.th);return}
+  const C=this.cin,fol=this.followOn();let tgt=-Math.PI/2,car=false,maxW=3.4;
+  if(fol&&pv&&pv.body&&!(C&&(C.name==='menu'||C.name==='podium'||C.name==='pan'))){
+   if(C&&C.name==='finish'){tgt=this.th}
+   else{const nose=pv.a||0;car=true;let yaw=0;try{yaw=pv.body.getAngularVelocity()}catch(_){}
+    const fwd=vx*Math.cos(nose)+vy*Math.sin(nose);tgt=nose;
+    if(sp>1.5&&fwd>-.5){const vel=Math.atan2(vy,vx),sl=E.angDiff(vel,nose),wn=Math.abs(sl)>1.1?0:(this.noseW==null?.3:this.noseW)*E.clamp(1.6-Math.abs(sl),0,1),
+      blend=vel+sl*wn,wv=E.clamp((sp-1.5)/6,0,1);tgt=nose+E.angDiff(nose,blend)*wv}
+    // spinn i lav fart: hold retningen til bilen roer seg (kameraet skal ikke virvle med nesa)
+    if(Math.abs(yaw)>1.6&&sp<9)tgt=this.th}}
+  if(this.calmT>0){this.calmT-=rdt;maxW=1.7}
+  let ff=0;if(car){const d=E.angDiff(this.tgtP==null?tgt:this.tgtP,tgt);let rate=d/rdt;if(Math.abs(d)>.3)rate=0;this.ffr=E.damp(this.ffr||0,E.clamp(rate,-3,3),10,rdt);ff=this.ffr*(this.ffK==null?.85:this.ffK)}else this.ffr=0;this.tgtP=car?tgt:null;
+  const err=E.angDiff(this.th,tgt),K=this.rotK||5.4;if(Math.abs(err)>1.3)maxW=Math.min(maxW,2.4);
+  const acc=E.clamp(K*K*err+2*K*(ff-this.om),-32,32);this.om=E.clamp(this.om+acc*rdt,-maxW,maxW);this.th+=this.om*rdt;
+  if(this.th>Math.PI*4||this.th<-Math.PI*4)this.th=Math.atan2(Math.sin(this.th),Math.cos(this.th));
+  W.cam.r=this.snapR(-Math.PI/2-this.th)},
+ // «magnet» mot nærmeste 90°-steg (byens gater går nord–sør/øst–vest): innenfor ±0,6° står bildet nøyaktig rett (raske, akseparallelle fyll og blits i Skia),
+ // og glir kontinuerlig over til fri rotasjon ved ±2,5° – ingen hopp. W.camDirector.snap=false slår av.
+ snapR(r){if(this.snap===false)return r;const q=Math.PI/2,k=Math.round(r/q),d=r-k*q,a=Math.abs(d),A0=.6*Math.PI/180,A1=2.5*Math.PI/180;if(a>=A1)return r;if(a<=A0)return k*q;const u=(a-A0)/(A1-A0),w=1-u*u*(3-2*u);return k*q+d*(1-w)},
+ // kamerarykk: bilen glipper litt fram på skjermen ved kraftig gass fra lav fart / nitro og fjærer tilbake (px langs skjermens loddakse, − = opp)
+ kickUp(v){this.kv=(this.kv||0)-v*Math.min(1,E.H/780)},
  update(rdt){const P=W.player,pv=P.veh;
   for(const e of W.events){if(e.t>this.seen||(e.t===this.seen&&!e._cam)){if(!e._cam){e._cam=1;try{this.onEvent(e)}catch(_){}}}}if(W.events.length)this.seen=W.events[W.events.length-1].t;
   let tx=P.x,ty=P.y,vx=P.vx,vy=P.vy,zt;const base=this.base(),sp=Math.hypot(vx,vy);
   // fartsretning (glattet, så kameraet ikke svaiper i sladd)
   if(sp>2.5){const h=Math.atan2(vy,vx);this.hd=this.hd==null?h:this.hd+E.angDiff(this.hd,h)*Math.min(1,rdt*(sp>12?3.2:5))}
-  const hd=this.hd==null?(pv&&pv.a)||0:this.hd,ux=Math.cos(hd),uy=Math.sin(hd);
+  const hd=this.hd==null?(pv&&pv.a)||0:this.hd;
+  // rotasjon først; videre regnes fartsretningen i skjermrom (ux,uy) – med r = 0 er det det samme som før
+  this.updRot(rdt,pv,sp,vx,vy);const R0=W.cam.r||0,rc=Math.cos(R0),rs=Math.sin(R0),fol=this.followOn()&&!!pv;
+  const ux=rc*Math.cos(hd)-rs*Math.sin(hd),uy=rs*Math.cos(hd)+rc*Math.sin(hd);
+  // rykk ved kraftig gass fra lav fart (og ved nitro, se onEvent): liten fjær i skjermrom + kort zoompuls
+  if(rdt>0){if(W.raceMode&&pv&&!W.input.locked&&!this.cin){const th=W.input.throttle||0;if(th>.8&&(this.thrP==null?1:this.thrP)<.45&&sp<14&&W.t-(this.kT==null?-9:this.kT)>.8){this.kT=W.t;this.kickUp(150+170*(1-sp/14));this.punch(.94,.5)}this.thrP=th}else this.thrP=1;
+   const Kk=7.5;this.kv=(this.kv||0)+(-Kk*Kk*(this.kick||0)-2*.72*Kk*(this.kv||0))*rdt;this.kick=E.clamp((this.kick||0)+this.kv*rdt,-40,40)}
   // fart-zoom: litt nærmere i lav fart (bilen større), ut med farten, litt ekstra ut ved nitro
   const nit=pv&&pv.nitroOn?.9:1;this.spdZ=E.damp(this.spdZ,E.clamp(1.34-sp/52,.55,1.34)*nit,sp>this.lastSp?1.1:1.8,rdt);this.lastSp=sp;zt=base*this.spdZ;
   // framoverblikk ≥ 2,1 s: bilen legges bakerst i feltet som er fritt for HUD (this.safe, px) mot fartsretningen,
@@ -462,19 +560,33 @@ W.camDirector={active:false,z:10,x:0,y:0,lx:0,ly:0,pz:1,pzT:0,pzD:0,pzA:1,focusE
   // som holder egen bil ≥ 18,5 CSS-px lang. Stående: bilstørrelsen vinner (framoverblikket blir det feltet gir). Liggende: gulvet gjelder bare
   // så lenge framoverblikket holder ≥ 1,85 s – langs den korte aksen zoomes det heller ut. Høyere gulv = mindre areal = bedre fps.
   const Sf=this.safe||{t:0,b:0,l:0,r:0},fx0=Sf.l,fx1=E.W-Sf.r,fy0=Sf.t,fy1=E.H-Sf.b,fcx=(fx0+fx1)/2,fcy=(fy0+fy1)/2,fw=fx1-fx0,fh=fy1-fy0;
+  const land=E.W>E.H*1.15;let cxT,cyT,kb;
+  if(fol){// KAMERA: følgemodus – fram er alltid opp: bilen lavt på skjermen (62 % → 74 % ned med farten), hele den lange aksen foran bilen.
+   // Sideveis: henger kameraet etter i en sving, skyves bilen litt mot yttersida så man ser inn i svingen.
+   kb=E.clamp((sp-3)/14,0,1);cyT=Math.min(fy1-(land?18:6),E.H*(land?.70+.14*kb:.60+.06*kb));const svx=sp>1?(rc*vx-rs*vy)/sp:0;
+   // sideforskyvning høyst ±15 % av bredden (lederen 24.12: bilen gled inn over rattet); rotasjonen tar igjen raskere (ffK 0,85)
+   cxT=fcx-E.clamp((this.om||0)*.3+svx*.4,-.15,.15)*E.W*kb;cxT=E.clamp(cxT,fx0+36,Sf.cx1!=null?Math.max(fcx,Sf.cx1):fx1-36);
+   // aldri over kontrollene: bilen (± 16 px) holdes over toppen av ratt-/styreknapp-/høyreknappsonene den ellers ville overlappe
+   {const hb=Math.max(16,((pv.car&&pv.car.len)||pv.len||4.2)*(this.z||4)*.5+4),zs=[],G=W.wheelGeom&&W.wheelGeom();if(G)zs.push([G.cx-G.R-12,G.cx+G.R+12,G.cy-G.R-12]);if(W.steerBtnRects){const B=W.steerBtnRects();zs.push([B.l.x-6,B.r.x+B.r.w+6,B.l.y-8])}
+    const CR=W.ctrlRects();for(const k in CR){const r=CR[k];zs.push([r.x-6,r.x+r.w+6,r.y-8])}
+    for(const z of zs)if(cxT+hb>z[0]&&cxT-hb<z[1])cyT=Math.min(cyT,z[2]-hb)}
+   const ahead=Math.max(40,cyT-fy0),look=land?(this.lookL||1.7):(this.look||2.1);if(W.raceMode&&sp>1)zt=Math.min(zt,ahead/(sp*look));
+   if(W.raceMode&&pv){const len=(pv.car&&pv.car.len)||pv.len||4.2,zCar=(this.carPx||17)/len*(W.zoomMul||1);this.zCar=zCar;zt=Math.max(zt,land&&sp>3?Math.min(zCar,ahead/(sp*(this.minLookL||1.35))):zCar)}}
+  else{
   const mE=W.raceMode?Math.max(Sf.m==null?44:Math.min(44,Sf.m),.16*(Math.abs(ux)*fw+Math.abs(uy)*fh)):(Sf.m==null?44:Math.min(44,Sf.m));
   const hx=Math.max(20,fw/2-mE),hy=Math.max(20,fh/2-mE),e=Math.min(Math.abs(ux)>1e-3?hx/Math.abs(ux):1e9,Math.abs(uy)>1e-3?hy/Math.abs(uy):1e9);
-  const kb=W.raceMode?E.clamp((sp-3)/14,0,1):E.clamp((sp-3)/10,0,1)*.6,ahead=e*(1+kb)+mE*.6,need=sp*(hx<hy?2.1+.2*Math.abs(ux):2.1+.2*Math.abs(uy)); // langs skjermens lange akse 2,1 s, på tvers 2,3 s; utzoomen ellers mindre i fart (bilen større)
+  kb=W.raceMode?E.clamp((sp-3)/14,0,1):E.clamp((sp-3)/10,0,1)*.6;const ahead=e*(1+kb)+mE*.6,need=sp*(hx<hy?2.1+.2*Math.abs(ux):2.1+.2*Math.abs(uy)); // langs skjermens lange akse 2,1 s, på tvers 2,3 s; utzoomen ellers mindre i fart (bilen større)
   if(W.raceMode&&need>1)zt=Math.min(zt,ahead/need);
-  if(W.raceMode&&pv){const len=(pv.car&&pv.car.len)||pv.len||4.2,zCar=(this.carPx||17)/len*(W.zoomMul||1),land=E.W>E.H*1.15;
+  if(W.raceMode&&pv){const len=(pv.car&&pv.car.len)||pv.len||4.2,zCar=(this.carPx||17)/len*(W.zoomMul||1);
    this.zCar=zCar;zt=Math.max(zt,land&&sp>3?Math.min(zCar,ahead/(sp*(this.minLook||1.85))):zCar)}
+  cxT=fcx-ux*e*kb;cyT=fcy-uy*e*kb}
   zt=Math.max(zt,base*(W.raceMode?.3:.34));
-  this.csx=E.damp(this.csx==null?fcx:this.csx,fcx-ux*e*kb,3,rdt);this.csy=E.damp(this.csy==null?fcy:this.csy,fcy-uy*e*kb,3,rdt);
+  const pk=fol?4.5:3;this.csx=E.damp(this.csx==null?fcx:this.csx,cxT,pk,rdt);this.csy=E.damp(this.csy==null?fcy:this.csy,cyT,pk,rdt);
   // fartsfølelse i løp: fartslinjer fra ~90 km/t, uskarphet og lett risting over ~150 km/t
   if(W.raceMode&&pv&&!this.cin&&rdt>0){const kf=E.clamp((sp-25)/30,0,1);if(kf>0&&W.fx.speedLines)W.fx.speedLines(kf*(pv.nitroOn?1.3:.95));
    if(sp>40&&W.render&&W.render.blurBoost)W.render.blurBoost(E.clamp((sp-40)/40,0,.6),.2)} // fartsristing eies nå av render.js (FIKS2-FX); trauma bare ved krasj/landing
-  let posK=40,zK=2.2,lock=true;
-  if(this.focusT>0){this.focusT-=rdt;const f=this.focusE;if(f&&f.x!=null){const w=E.clamp(this.focusT*2,0,1);lock=false;posK=5.5;const z0=this.z||zt;tx=E.lerp(tx-(this.csx-E.W/2)/z0,f.x,w);ty=E.lerp(ty-(this.csy-E.H/2)/z0,f.y,w);zt*=E.lerp(1,this.focusZ,w)}}
+  let posK=40,zK=fol?3.2:2.2,lock=true;const rot=(ox,oy)=>[rc*ox+rs*oy,-rs*ox+rc*oy]; // skjermforskyvning → verden
+  if(this.focusT>0){this.focusT-=rdt;const f=this.focusE;if(f&&f.x!=null){const w=E.clamp(this.focusT*2,0,1);lock=false;posK=5.5;const z0=this.z||zt,o=rot((this.csx-E.W/2)/z0,(this.csy-E.H/2)/z0);tx=E.lerp(tx-o[0],f.x,w);ty=E.lerp(ty-o[1],f.y,w);zt*=E.lerp(1,this.focusZ,w)}}
   const C0=this.cin;if(C0)lock=false;
   const C=this.cin;if(C){C.t+=rdt;const T=C.dur||4,u=E.clamp(C.t/T,0,1);
    if(C.name==='start'&&C.from&&C.to){const e2=u<.5?2*u*u:1-Math.pow(-2*u+2,2)/2;tx=E.lerp(C.from.x,C.to.x,e2);ty=E.lerp(C.from.y,C.to.y,e2);zt=base*E.lerp(C.z0||.55,C.z1||1.05,e2);posK=20;zK=20;if(u>=1)this.cin=null}
@@ -484,16 +596,16 @@ W.camDirector={active:false,z:10,x:0,y:0,lx:0,ly:0,pz:1,pzT:0,pzD:0,pzA:1,focusE
    else if(C.name==='pan'&&C.at){tx=C.at.x;ty=C.at.y;zt=base*(C.z||1);posK=C.k||3;zK=C.k||3;if(C.dur&&C.t>C.dur)this.cin=null}}
   if(this.pzT>0){this.pzT-=rdt;const u=1-this.pzT/this.pzD,env=u<.18?E.outCubic(u/.18):1-E.outCubic((u-.18)/.82);this.pz=1+(this.pzA-1)*env}else this.pz=1;
   this.z=E.damp(this.z,zt,zK,rdt);
-  // bilen står fast på sin skjermplass (csx/csy); kameraet følger den uten etterslep, så framoverblikket ikke spises av forsinkelse
-  if(lock){const zz=this.z*(this.pz||1);tx=P.x-(this.csx-E.W/2)/zz;ty=P.y-(this.csy-E.H/2)/zz;if(this.unlockT>0){this.unlockT-=rdt;this.x=E.damp(this.x,tx,6,rdt);this.y=E.damp(this.y,ty,6,rdt)}else{this.x=tx;this.y=ty}}
+  // bilen står fast på sin skjermplass (csx/csy + rykk); kameraet følger den uten etterslep, så framoverblikket ikke spises av forsinkelse
+  if(lock){const zz=this.z*(this.pz||1),o=rot((this.csx-E.W/2)/zz,(this.csy+(fol?this.kick||0:0)-E.H/2)/zz);tx=P.x-o[0];ty=P.y-o[1];if(this.unlockT>0){this.unlockT-=rdt;this.x=E.damp(this.x,tx,6,rdt);this.y=E.damp(this.y,ty,6,rdt)}else{this.x=tx;this.y=ty}}
   else{this.unlockT=.6;this.x=E.damp(this.x,tx,posK,rdt);this.y=E.damp(this.y,ty,posK,rdt)}
-  W.cam.x=this.x;W.cam.y=this.y;W.cam.z=this.z*this.pz;const hw=E.W/2/W.cam.z,hh=E.H/2/W.cam.z;W.cam.view={x0:W.cam.x-hw,y0:W.cam.y-hh,x1:W.cam.x+hw,y1:W.cam.y+hh}}};
+  W.cam.x=this.x;W.cam.y=this.y;W.cam.z=this.z*this.pz;W.camSet()}};
 /* ---------- spillobjekt for Grane-motoren ---------- */
 const GAME={key:'sving_by',name:'Sving',sub:'Byen lever – kjør, krasj, tjen penger',col:'#ffd166',
  how:['Venstre tommel: pek dit du vil kjøre eller gå','Høyre: gass, brems, håndbrekk, skyt · INN/UT','Kjør oppdrag, hold byen i gang – eller lag kaos'],
- titleExtra(c){const y=E.H*.57,W2=E.W;const t1='Styring: '+(W.settings.steer==='retning'?'Pek-og-kjør':'Klassisk'),t2='Blod og kroppsdeler: '+(W.settings.gore?'På':'Av'),t3='Alle våpen, fri ammo: '+(W.settings.arsenal?'På':'Av'),t4='Regn: '+(W.settings.rain?'På (lett)':'Av');
+ titleExtra(c){const y=E.H*.57,W2=E.W;const t1='Styring: '+({retning:'Pek-og-kjør',ratt:'Ratt',knapper:'Knapper',vipp:'Vipp'}[W.settings.steer]||'Klassisk'),t2='Blod og kroppsdeler: '+(W.settings.gore?'På':'Av'),t3='Alle våpen, fri ammo: '+(W.settings.arsenal?'På':'Av'),t4='Regn: '+(W.settings.rain?'På (lett)':'Av');
   [[t1,y],[t2,y+36],[t3,y+72],[t4,y+108]].forEach(([t,yy])=>{c.fillStyle='rgba(255,255,255,.1)';E.rr(c,W2/2-130,yy-16,260,32,14);c.fill();E.txt(t,W2/2,yy,13,'#ffffff','center',700)})},
- titleTap(x,y){const yy=E.H*.57;if(Math.abs(x-E.W/2)<130){if(Math.abs(y-yy)<16){W.settings.steer=W.settings.steer==='retning'?'klassisk':'retning';W.saveSettings();return true}if(Math.abs(y-yy-108)<16){W.settings.rain=!W.settings.rain;W.saveSettings();if(W.weather){W.weather.auto=W.settings.rain;if(!W.settings.rain){W.weather.target=0;W.weather.rain=0;W.weather.wet=0}}return true}if(Math.abs(y-yy-36)<16){W.settings.gore=!W.settings.gore;W.saveSettings();return true}if(Math.abs(y-yy-72)<16){W.settings.arsenal=!W.settings.arsenal;W.saveSettings();return true}}return false},
+ titleTap(x,y){const yy=E.H*.57;if(Math.abs(x-E.W/2)<130){if(Math.abs(y-yy)<16){const o=['retning','ratt','knapper','klassisk'];W.settings.steer=o[(o.indexOf(W.settings.steer)+1)%o.length];W.saveSettings();return true}if(Math.abs(y-yy-108)<16){W.settings.rain=!W.settings.rain;W.saveSettings();if(W.weather){W.weather.auto=W.settings.rain;if(!W.settings.rain){W.weather.target=0;W.weather.rain=0;W.weather.wet=0}}return true}if(Math.abs(y-yy-36)<16){W.settings.gore=!W.settings.gore;W.saveSettings();return true}if(Math.abs(y-yy-72)<16){W.settings.arsenal=!W.settings.arsenal;W.saveSettings();return true}}return false},
  init(){W.reset()},
  start(){W.reset();W.toast('Velkommen til byen!','#ffd166')},
  idle(dt,rdt){W.input.throttle=0;W.step(Math.min(dt,1/30));W.updateCam(rdt)},
@@ -502,7 +614,7 @@ const GAME={key:'sving_by',name:'Sving',sub:'Byen lever – kjør, krasj, tjen p
   if(W.touchDown(x,y,id))return;W.free[id]={x,y};const ks=Object.keys(W.free);if(ks.length===2){const a=W.free[ks[0]],b=W.free[ks[1]];W.pinch={d:Math.hypot(a.x-b.x,a.y-b.y)||1,z:W.zoomMul||1};W.selected=null;return}for(const m of W.mods)if(m.tap&&m.tap(x,y))return;const p=W.toWorld(x,y);W.selected=W.buildingAt(p.x,p.y,1);if(W.selected)W.selT=0},
  move(x,y,id){if(W.free[id]){W.free[id]={x,y};const ks=Object.keys(W.free);if(ks.length===2&&W.pinch){const a=W.free[ks[0]],b=W.free[ks[1]];W.setZoom(W.pinch.z*Math.hypot(a.x-b.x,a.y-b.y)/W.pinch.d)}return}W.touchMove(x,y,id)},up(x,y,id){delete W.free[id];if(Object.keys(W.free).length<2)W.pinch=null;W.touchUp(x,y,id)},key(code,d){W.key(code,d)},
  draw(c){const z=W.cam.z;c.save();// (ingen fullskjerm-bakgrunn: W.drawGround dekker hele utsnittet)
-  c.translate(E.W/2,E.H/2);c.scale(z,z);c.translate(-W.cam.x,-W.cam.y);
+  c.translate(E.W/2,E.H/2);if(W.cam.r)c.transform(W.cam.cr,W.cam.sr,-W.cam.sr,W.cam.cr,0,0);c.scale(z,z);c.translate(-W.cam.x,-W.cam.y);
   W.drawGround(c);W.drawRiver(c);W.drawHighway(c);for(const m of W.mods)if(m.drawGround)m.drawGround(c);for(const m of W.mods)if(m.drawDecal)m.drawDecal(c);
   W.drawSignals(c);for(const m of W.mods)if(m.drawLow)m.drawLow(c);
   if(W.player.dbg){const p=W.player.dbg.getPosition();c.fillStyle='#fff';c.beginPath();c.arc(p.x,p.y,.8,0,7);c.fill()}

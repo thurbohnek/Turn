@@ -32,7 +32,8 @@ pu(id,x,y){E.cv.dispatchEvent(new PointerEvent('pointerup',{pointerId:id,clientX
 key(code,d){dispatchEvent(new KeyboardEvent(d?'keydown':'keyup',{code,key:code,bubbles:true}))},
 // ---- bot ----
 // mode: 'pek' (bare venstre tommel), 'knapp' (tommel styrer + GASS/BREMS/NITRO-knapper), 'tast' (tastatur), 'klassisk' (styrespak x + knapper)
-startBot(mode,o){o=o||{};QA.stopBot();QA.bot={mode,noise:o.noise==null?1.2:o.noise,lat:0,t:0,held:{},thumb:null,lastDir:0,react:o.react||.12,nextT:0,nitro:o.nitro!==false,stats:{resets:0,maxOff:0,offT:0,stuckT:0,minZ:0,oob:0,nan:0},aggr:o.aggr||1};
+startBot(mode,o){o=o||{};QA.stopBot();if(W.settings&&(mode==='pek'||mode==='knapp'||mode==='klassisk')){W.settings.steer=mode==='klassisk'?'klassisk':'retning'} // KAMERA: ratt er ny standard – boten bruker tommelstikka
+ QA.bot={mode,noise:o.noise==null?1.2:o.noise,lat:0,t:0,held:{},thumb:null,lastDir:0,react:o.react||.12,nextT:0,nitro:o.nitro!==false,stats:{resets:0,maxOff:0,offT:0,stuckT:0,minZ:0,oob:0,nan:0},aggr:o.aggr||1};
 },
 stopBot(){const b=QA.bot;if(!b)return;if(b.thumb)QA.pu(b.thumb.id,b.thumb.x,b.thumb.y);for(const k in b.held){if(b.held[k].id)QA.pu(b.held[k].id,b.held[k].x,b.held[k].y);else QA.key(k,false)}QA.bot=null},
 hold(name,on){const b=QA.bot,h=b.held;if(b.mode==='tast'){const code=name;if(on&&!h[code]){QA.key(code,true);h[code]={}}else if(!on&&h[code]){QA.key(code,false);delete h[code]}return}
@@ -55,7 +56,7 @@ botStep(){const b=QA.bot,RS=W.race,v=W.player.veh,T=W.track;if(!b||!v||!T||!v.bo
  if(b.mode==='pek'||b.mode==='knapp'||b.mode==='klassisk'){
   // tommel: venstre nede
   const ox=E.W*.2,oy=E.H*.78;if(!b.thumb){const id=++QA.ids;QA.pd(id,ox,oy);b.thumb={id,x:ox,y:oy}}
-  let dx,dy;if(b.mode==='klassisk'){const st=Math.max(-1,Math.min(1,err*2.2));dx=st*50;dy=-10}else{const k=b.mode==='pek'?55:55;dx=Math.cos(want)*k;dy=Math.sin(want)*k}
+  let dx,dy;if(b.mode==='klassisk'){const st=Math.max(-1,Math.min(1,err*2.2));dx=st*50;dy=-10}else{const k=b.mode==='pek'?55:55,ws=want+(W.cam.r||0);dx=Math.cos(ws)*k;dy=Math.sin(ws)*k} // KAMERA: skjermretning (kameraet kan rotere)
   b.thumb.x=ox+dx;b.thumb.y=oy+dy;QA.pm(b.thumb.id,b.thumb.x,b.thumb.y);
   if(b.mode!=='pek'){const brake=sp>vlim*1.08;QA.hold('gas',!brake||locked);QA.hold('brems',brake&&!locked);QA.hold('nitro',b.nitro&&straight&&sp>14&&!locked);QA.hold('hand',!locked&&kmax>.06&&sp>13&&Math.abs(err)>.5)}
  }else if(b.mode==='tast'){

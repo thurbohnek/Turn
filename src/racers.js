@@ -49,7 +49,8 @@ const UPK=Object.keys(W.UPGRADES);
 function lvl(up,k){return clamp(Math.round((up&&up[k])||0),0,3)}
 
 /* fartsskala (runde 4, «mer fart»): alle racere raskere, kortere giring, mindre luftmotstand, mer grep og sterkere nitro */
-W.SPEEDK=Object.assign({v:1.42,P:1.75,tq:1.3,tqX:.8,mu:1.28,dfA:.0012,gexp:.9,nitro:1.45,nitroV:1.22,regen:2.2},W.SPEEDK||{});
+/* RESPONS: mu 1,28 → 1,34 (+5 % grep: kvikkere sving, kraftigere start og nedbremsing for alle) */
+W.SPEEDK=Object.assign({v:1.42,P:1.75,tq:1.3,tqX:.8,mu:1.34,dfA:.0012,gexp:.9,nitro:1.45,nitroV:1.22,regen:2.2},W.SPEEDK||{});
 W.carSpec=function(carId,up){const C=W.CAR[carId]||W.CARS[0],m=lvl(up,'motor'),t=lvl(up,'turbo'),n=lvl(up,'nitro'),d=lvl(up,'dekk'),f=lvl(up,'fjaering'),w=lvl(up,'vekt');
  const S={n:C.navn,type:'racer',race:true,style:'race',form:C.form,look:C.look,carId:C.id,engineType:C.motor,
   len:C.len,wid:C.wid,mass:C.mass*(1-.05*w),P:C.P*(1+.085*m)*(1+(C.turbo?.065:.055)*t),vmax:C.vmax*(1+.022*m+.012*t),mu:C.mu*(1+.04*d),
@@ -57,11 +58,11 @@ W.carSpec=function(carId,up){const C=W.CAR[carId]||W.CARS[0],m=lvl(up,'motor'),t
   boom:1.4,shift:C.motor==='diesel'?.22:.1-.012*f,tcs:false,cols:C.farger,turbo:C.turbo||t>0,driftC:C.driftC,drift:clamp(C.driftC*2.2,0,1),tq:C.tq*(1+.04*m+.04*t)*(1+.03*w),
   Bk:14+f*1.2+d*.6,df:(C.df||0)*(1+.15*f),redline:C.redline,idle:C.idle||900,nitroP:.42+.13*n,nitroDrain:1/(2.8+n*.9),exhaust:C.exhaust,
   tireW:(C.tireW||.3)+d*.012,tireL:.72,stance:(C.stance||0)+f*.01,hbMu:C.hbMu||.78,rim:'#aab0b6',loose:C.loose||1,fwdT:C.drive[0]>.7?(C.fwdT||1.1):0,lg:C.lg||0};
- {const K=W.SPEEDK;S.vmax*=K.v;S.P*=K.P;S.tq*=K.tq;S.mu*=K.mu;S.df+=S.mass*K.dfA;S.gexp=K.gexp;S.nitroP*=K.nitro;S.nitroV=K.nitroV;S.shift*=.7;S.Bk*=1.05;
+ {const K=W.SPEEDK;S.vmax*=K.v;S.P*=K.P;S.tq*=K.tq;S.mu*=K.mu;S.df+=S.mass*K.dfA;S.gexp=K.gexp;S.nitroP*=K.nitro;S.nitroV=K.nitroV;S.shift*=W.shiftK!=null?W.shiftK:.45; /* RESPONS: raskere girskift (var ×0,7) */S.Bk*=1.05;
   // FIKS2 «rått raskt»: momenttaket var så lavt at effekten nesten aldri betydde noe (Falk 530 kW var bare 6 % raskere enn Spire).
   // Nå er bilen effektbegrenset over ca. K.tqX (andel av hvert girs toppfart), momentbegrenset under. Bilens egen tq gir litt karakter.
   if(K.tqX){const g1=S.vmax*Math.pow(1/S.gears,S.gexp||.78)*1.04,tqP=(S.P/S.mass)/(K.tqX*GR*g1);S.tq=Math.max(S.tq,tqP*Math.pow((C.tq||1)/1.05,.5))}}
- S.wb=S.wbF+S.wbR;S.wF=S.wbR/S.wb;S.rg=(C.rg||1)*(1+.005*f);S.track=S.wid*.86;S.kDrag=S.P*.88/Math.pow(S.vmax,3);S.vlo=Math.max(2.2,S.vmax*.085);S.rr=.012;
+ S.wb=S.wbF+S.wbR;S.wF=S.wbR/S.wb;S.rg=(C.rg||1)*(1+.005*f);S.track=S.wid*.86;S.kDrag=S.P*.88/Math.pow(S.vmax,3);S.vlo=Math.max(2.2,S.vmax*.085);S.rr=.0095;
  S.inertia=S.mass*(S.len*S.len+S.wid*S.wid)/12*1.05;return S};
 W.carStats=function(carId,up){const K=W.SPEEDK,S0=W.carSpec(carId,up),S=Object.assign({},S0,{P:S0.P/K.P,vmax:S0.vmax/K.v,mu:S0.mu/K.mu,df:S0.df-S0.mass*K.dfA,tq:S0.tq/K.tq}),pw=S.P/S.mass;
  return{kraft:clamp(S.P/60e3,0,10),vekt:clamp((2300-S.mass)/120,0,10),grep:clamp((S.mu-.9)/.045+S.df*.8,0,10),toppfart:clamp((S.vmax-40)/5.2,0,10),akselerasjon:clamp(pw/42+S.tq*2,0,10),drift:clamp(S.driftC*20+(S.drive[0]<.2?1:0),0,10)}};
@@ -291,7 +292,8 @@ function aiDrive(v,L,dt){const R=v.racer,S=v.spec,ct=v.ctrl,ST=R.ST,N=L.N;
    flygende runde, relativt Spire GTi uten oppgraderinger). [nivå 0, nivå 3 på alt]. Lavere = raskere.
    Før virket utjevningen bare på motorkraften, og den ble kuttet av momenttaket – derfor vant Bolt selv med 72 % kraft. */
 /* FIKS3: målt på nytt (t_fiks3bil_pace.py, 6 baner, AI alene, ingen utjevning) etter ny fysikk og AI */
-W.PACE=Object.assign({spire:[1,.911],bolt:[1.007,.906],kaze:[1.014,.917],hammer:[1.003,.921],sabel:[1.004,.935],nordlys:[.968,.89],falk:[.879,.79],trofast:[1.215,1.085]},W.PACE||{});
+/* RESPONS: nivå 0 målt på nytt etter ny gass/styring (t_fiks3bil_pace.py, 6 baner); nivå 3 skalert med samme forhold som før (ikke målt) */
+W.PACE=Object.assign({spire:[1,0.911],bolt:[0.999,0.899],kaze:[1.021,0.923],hammer:[1,0.918],sabel:[0.992,0.924],nordlys:[0.958,0.881],falk:[0.881,0.792],trofast:[1.203,1.074]},W.PACE||{});
 W.carPace=function(id,up){const p=W.PACE[id]||[1,.95];let L=0;for(const k of UPK)L+=lvl(up,k);return p[0]*Math.pow(p[1]/p[0],L/UPK.length/3)};
 // FIKS3: standard AV (0). race.js sprer nå feltet med vilje etter W.carPace (0,965–1,045 × spillerens tempo); full utjevning visket ut spredningen, og den bilen som var sterkest i AI-hender etter utjevningen vant (Bolt, så Kaze/Trofast).
 function equalize(v,P){const k=W.aiEqualize!=null?W.aiEqualize:0,one={s:1,p:1,g:1,r:1};if(!P||!P.car||!v.car||k<=0||v===P)return one;

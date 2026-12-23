@@ -121,7 +121,7 @@ function applyVol(S){if(!S)return;const t=S.ac.currentTime,a=sfxMul,b=musMul;S.p
 
 /* --- posisjon: volum, lavpass og panorering etter avstand til kameraet --- */
 function sp(x,y,range){const cam=W.cam;if(x==null||!isN(x)||!isN(y)||!cam)return{g:1,pan:0,lp:20000,far:0,d:0};const rg=range||1,dx=x-cam.x,dy=y-cam.y,d=Math.sqrt(dx*dx+dy*dy+36)/rg;
- return{g:1.2/(1+Math.pow(d/15,1.65)),pan:cl(dx/(32*rg),-1,1)*.8,lp:300+19500*Math.exp(-d/40),far:cl(d/90,0,1),d:d*rg}}
+ return{g:1.2/(1+Math.pow(d/15,1.65)),pan:cl((cam.cr!=null?cam.cr*dx-cam.sr*dy:dx)/(32*rg),-1,1)*.8,lp:300+19500*Math.exp(-d/40),far:cl(d/90,0,1),d:d*rg}}
 function velOf(e){try{if(e&&e.body){return e.body.getLinearVelocity()}}catch(_){}return{x:e&&e.vx||0,y:e&&e.vy||0}}
 function doppler(e,s){if(!e||!s||s.d<3)return 1;const v=velOf(e),cam=W.cam,dx=e.x-cam.x,dy=e.y-cam.y,d=Math.hypot(dx,dy)||1,lv=W.player||{};
  const vr=((v.x-(lv.vx||0))*dx+(v.y-(lv.vy||0))*dy)/d;return cl(343/(343+vr),.8,1.25)}

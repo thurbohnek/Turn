@@ -61,10 +61,12 @@ function updSun(){const T=W.track;if(T){let h=null;if(ok(T.clock))h=T.clock;else
 function mkLayer(M){return{cv:null,x:null,M,s:.5,tm:E.tiles(16),k:1,ex:0,ey:0,
  begin(s){this.s=s;const M=this.M,w=Math.ceil((E.W+2*M)*s),h=Math.ceil((E.H+2*M)*s);if(!this.cv){this.cv=mk(w,h);this.x=this.cv.getContext('2d')}
   if(this.cv.width!==w||this.cv.height!==h){this.cv.width=w;this.cv.height=h}const X=this.x;X.setTransform(1,0,0,1,0,0);X.globalAlpha=1;X.globalCompositeOperation='source-over';this.tm.reset(w,h);this.tm.clearPrev(X);
-  const k=W.cam.z*s;this.k=k;this.ex=(E.W/2+M)*s-W.cam.x*k;this.ey=(E.H/2+M)*s-W.cam.y*k;X.setTransform(k,0,0,k,this.ex,this.ey);return X},
- markW(x0,y0,x1,y1){const k=this.k;this.tm.mark(x0*k+this.ex-1,y0*k+this.ey-1,x1*k+this.ex+1,y1*k+this.ey+1)},
- end(c,a){const z=W.cam.z,M=this.M,f=1/(z*this.s),wx=W.cam.x-(E.W/2+M)/z,wy=W.cam.y-(E.H/2+M)/z,cv=this.cv;c.globalAlpha=a;c.imageSmoothingEnabled=true;
-  this.tm.runs((sx,sy,sw,sh)=>c.drawImage(cv,sx,sy,sw,sh,wx+sx*f,wy+sy*f,sw*f,sh*f));c.globalAlpha=1}}}
+  // KAMERA: laget er skjermjustert (roteres med kameraet), matrisen T = verden → lagpiksler; blitten regner seg fram til målets transform (W.layerBlit)
+  const k=W.cam.z*s;this.k=k;const T=this.T=W.camMat(k,(E.W/2+M)*s,(E.H/2+M)*s);this.ex=T[4];this.ey=T[5];X.setTransform(T[0],T[1],T[2],T[3],T[4],T[5]);return X},
+ markW(x0,y0,x1,y1){const T=this.T;if(!T[1]&&!T[2]){const k=this.k;this.tm.mark(x0*k+this.ex-1,y0*k+this.ey-1,x1*k+this.ex+1,y1*k+this.ey+1);return}
+  const ax=T[0]*x0+T[2]*y0+T[4],ay=T[1]*x0+T[3]*y0+T[5],bx=T[0]*x1+T[2]*y0+T[4],by=T[1]*x1+T[3]*y0+T[5],cx=T[0]*x1+T[2]*y1+T[4],cy=T[1]*x1+T[3]*y1+T[5],dx=T[0]*x0+T[2]*y1+T[4],dy=T[1]*x0+T[3]*y1+T[5];
+  this.tm.mark(Math.min(ax,bx,cx,dx)-1,Math.min(ay,by,cy,dy)-1,Math.max(ax,bx,cx,dx)+1,Math.max(ay,by,cy,dy)+1)},
+ end(c,a){const cv=this.cv,tm=this.tm;c.globalAlpha=a;c.imageSmoothingEnabled=true;W.layerBlit(c,cv,this.T,fn=>tm.runs(fn));c.globalAlpha=1}}}
 const shL=mkLayer(40);
 RS.shadowMask=()=>shL;
 const PXs=new Float32Array(32),PYs=new Float32Array(32);
@@ -176,7 +178,7 @@ function drawRamps(c){const T=W.track;if(!T||!T.ramps||!T.ramps.length)return;W.
    VINDUSLYS OM NATTA (etter mørket – additivt) – samme rutenett som destruction.js
    ===================================================================== */
 function drawWindowsLit(c){const night=SUN.night;if(night<.3||!Q().win)return;const t0=performance.now(),v=W.cam.view,K=W.PERS,CX=W.cam.x,CY=W.cam.y,z=W.cam.z;
- c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);c.translate(E.W/2+E.sx,E.H/2+E.sy);c.rotate(E.sr);c.translate(-E.W/2,-E.H/2);c.translate(E.W/2,E.H/2);c.scale(z,z);c.translate(-CX,-CY);
+ c.save();W.camApply(c,z);
  c.globalCompositeOperation='lighter';
  // FIKS3-FX (P2-F): langt ute (z < 3,6 px/m, dvs. høy fart) lyser bare annethvert vindu i dette laget, litt sterkere (vinduene i destruction.js er uendret)
  const thin=RS.winThin===false?1:z<3.6?2:1,a1=Math.min(1,(night-.3)*1.6)*(thin>1?1.35:1);
@@ -204,7 +206,7 @@ const flareL=[];
 function drawFlares(c){const q=Q();if(!q.flare)return;if(!streakSpr)mkFlareSpr();const night=SUN.night,L=W.lights,Z=W.cam.z,cx=E.W/2,cy=E.H/2;flareL.length=0;
  for(let i=0;i<L.length;i++){const l=L[i];if(!ok(l.x)||!ok(l.y))continue;const la=l.a==null?1:l.a;let s=0;
   if(l.flare)s=+l.flare*la;else if(l.bloom>=1&&l.r>=12)s=la*.35*(.35+night);else if(l.cone&&night>.3)s=la*.22;
-  if(s<.08)continue;const sx=(l.x-W.cam.x)*Z+cx,sy=(l.y-W.cam.y)*Z+cy;if(sx<-40||sx>E.W+40||sy<-40||sy>E.H+40)continue;flareL.push({sx,sy,s,c:l.c,r:l.r,ghost:!!l.flare||l.bloom>=1})}
+  if(s<.08)continue;const sp0=W.toScreen(l.x,l.y),sx=sp0.x,sy=sp0.y;if(sx<-40||sx>E.W+40||sy<-40||sy>E.H+40)continue;flareL.push({sx,sy,s,c:l.c,r:l.r,ghost:!!l.flare||l.bloom>=1})}
  if(!flareL.length)return;flareL.sort((a,b)=>b.s-a.s);const N=Math.min(flareL.length,10);
  c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);c.globalCompositeOperation='lighter';
  for(let i=0;i<N;i++){const f=flareL[i],len=Math.min(E.W*.9,(40+f.r*Z*.9)*(.6+f.s)),st=tinted(streakSpr,f.c);
@@ -224,10 +226,10 @@ function speedK(){const P=W.player,sp=Math.hypot(P.vx||0,P.vy||0),v=P.veh,nit=v&
 const BT=E.tiles(8);// skitne fliser i B1 (bloom blittes bare der det finnes lys)
 // (YTELSE-2) spl: B1 er svart (medium) → lysene splattes i JS og legges inn med én putImageData i stedet for én drawImage per lys
 let EA=null,EI=null;
-function emissive(x,bw,bh,night,spl){const L=W.lights,sprF=W.fx&&W.fx._lightSpr,SP=spl&&W.fx&&W.fx._splat;if(!sprF||!L.length)return false;const k=W.cam.z*bw/E.W,ox=bw/2,oy=bh/2,cx=W.cam.x,cy=W.cam.y;x.globalCompositeOperation='lighter';
+function emissive(x,bw,bh,night,spl){const L=W.lights,sprF=W.fx&&W.fx._lightSpr,SP=spl&&W.fx&&W.fx._splat;if(!sprF||!L.length)return false;const k=W.cam.z*bw/E.W,ox=bw/2,oy=bh/2,cx=W.cam.x,cy=W.cam.y,cr=W.cam.cr,sr=W.cam.sr;x.globalCompositeOperation='lighter';
  if(SP&&(!EA||EA.length!==bw*bh*3)){EA=new Int32Array(bw*bh*3);EI=x.createImageData(bw,bh)}let nS=0;
  for(let i=0;i<L.length;i++){const l=L[i];if(!ok(l.x)||!ok(l.y))continue;const la=Math.min(1.3,l.a==null?1:l.a),w=l.bloom||l.day||l.flare?1:night>.25?night*.8:0;if(w<=0)continue;
-  let r=(l.cone?2.6:Math.min(14,Math.max(1.4,l.r*.45)))*k;if(r<.6)r=.6;const sx=(l.x-cx)*k+ox,sy=(l.y-cy)*k+oy;if(sx<-r||sx>bw+r||sy<-r||sy>bh+r)continue;
+  let r=(l.cone?2.6:Math.min(14,Math.max(1.4,l.r*.45)))*k;if(r<.6)r=.6;const dx=l.x-cx,dy=l.y-cy,sx=(cr*dx-sr*dy)*k+ox,sy=(sr*dx+cr*dy)*k+oy;if(sx<-r||sx>bw+r||sy<-r||sy>bh+r)continue;
   const ga=Math.min(1,la*w*(l.r<4.5?.9:.4));
   if(SP){if(!nS)EA.fill(0);SP.light(EA,bw,bh,sx,sy,r,l.c,ga);nS++}else{x.globalAlpha=ga;x.drawImage(sprF(l.c),sx-r,sy-r,r*2,r*2)}BT.mark(sx-r-10,sy-r-10,sx+r+10,sy+r+10)}
  if(SP&&nS){SP.out(EA,EI,0,0,0);x.putImageData(EI,0,0)}x.globalAlpha=1;return nS>0}
@@ -241,7 +243,7 @@ RS.bakeLM=function(x,w,h,LM,LS){if(RS.dbg.off)return false;x.setTransform(1,0,0,
   x.globalCompositeOperation='multiply';x.globalAlpha=1;x.fillStyle=g;x.fillRect(0,0,w,h);baked=true}
  const k=(SUN.night*.45+SUN.warm*.2)*RS.post.vignette;if(k>.02){if(!VM){VM=mk(128,128);const v=VM.getContext('2d');v.fillStyle='#fff';v.fillRect(0,0,128,128);const g=v.createRadialGradient(64,64,34,64,64,91);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(.7,'rgba(0,0,0,.3)');g.addColorStop(1,'rgba(0,0,0,1)');v.fillStyle=g;v.fillRect(0,0,128,128)}
   x.globalCompositeOperation='multiply';x.globalAlpha=Math.min(1,k);x.drawImage(VM,0,0,w,h)}
- const ws=SUN.warm*SUN.k;if(ws>.05){const ax=-Math.cos(SUN.a),ay=-Math.sin(SUN.a),gx=w/2+ax*w*.7,gy=h/2+ay*h*.7,g=x.createRadialGradient(gx,gy,0,gx,gy,Math.hypot(w,h)*.8);
+ const ws=SUN.warm*SUN.k;if(ws>.05){const ax=-Math.cos(SUN.a+(W.cam.r||0)),ay=-Math.sin(SUN.a+(W.cam.r||0)),gx=w/2+ax*w*.7,gy=h/2+ay*h*.7,g=x.createRadialGradient(gx,gy,0,gx,gy,Math.hypot(w,h)*.8);
   g.addColorStop(0,'rgba(255,170,90,'+(.45*ws).toFixed(3)+')');g.addColorStop(.5,'rgba(255,120,70,'+(.12*ws).toFixed(3)+')');g.addColorStop(1,'rgba(0,0,0,0)');x.globalCompositeOperation='lighter';x.globalAlpha=1;x.fillStyle=g;x.fillRect(0,0,w,h)}
  x.globalCompositeOperation='source-over';x.globalAlpha=1;return baked};
 // vignetter i full lerretsoppløsning, tegnet 1:1 og bare utenfor den gjennomsiktige midten (VG: indre radius 70/256)
@@ -278,7 +280,7 @@ function post2D(c,dt){const q=Q(),P=RS.post,cw=E.cv.width,ch=E.cv.height,night=S
   if(night>.6){col='rgb(40,80,150)';a=.32*g}else if(SUN.dusk>.2){col='rgb(255,120,60)';a=.30*SUN.dusk*g}else if(SUN.dawn>.2){col='rgb(255,170,140)';a=.22*SUN.dawn*g}else if(q.grade>=2){col='rgb(255,236,205)';a=.16*g}
   if(a>.01&&q.grade>=2){c.globalCompositeOperation='soft-light';c.globalAlpha=a;c.fillStyle=col;c.fillRect(0,0,cw,ch)}
   // varm lysdis fra sola i skumring/morgen (fra motsatt side av skyggene)
-  const w=q.grade>=2?SUN.warm*SUN.k:0;if(w>.05){const ax=-Math.cos(SUN.a),ay=-Math.sin(SUN.a),gx=cw/2+ax*cw*.7,gy=ch/2+ay*ch*.7,g2=c.createRadialGradient(gx,gy,0,gx,gy,Math.hypot(cw,ch)*.75);
+  const w=q.grade>=2?SUN.warm*SUN.k:0;if(w>.05){const ax=-Math.cos(SUN.a+(W.cam.r||0)),ay=-Math.sin(SUN.a+(W.cam.r||0)),gx=cw/2+ax*cw*.7,gy=ch/2+ay*ch*.7,g2=c.createRadialGradient(gx,gy,0,gx,gy,Math.hypot(cw,ch)*.75);
    g2.addColorStop(0,'rgba(255,170,90,'+(.35*w).toFixed(3)+')');g2.addColorStop(.45,'rgba(255,120,70,'+(.12*w).toFixed(3)+')');g2.addColorStop(1,'rgba(255,100,60,0)');c.globalCompositeOperation='screen';c.globalAlpha=1;c.fillStyle=g2;c.fillRect(0,0,cw,ch)}}
  // --- vignett (ekstra: natt og nitro får fargede kanter) ---
  if(P.vignette>0){const v=W.player.veh,nit=v&&v.nitroOn?1:0,k=(night*.45+SUN.warm*.15)*P.vignette,key=(cw|0)+'x'+(ch|0);if(!VG||vgKey!==key){vgKey=key;VG=mk(256,256);const x=VG.getContext('2d'),g=x.createRadialGradient(128,128,70,128,128,182);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(.7,'rgba(0,0,0,.35)');g.addColorStop(1,'rgba(0,0,0,1)');x.fillStyle=g;x.fillRect(0,0,256,256)}
@@ -359,7 +361,7 @@ function barNear(P){if(SPV.t-(SPV.barT||-9)<.5)return;SPV.barT=SPV.t;const T=W.t
  for(const b of T.barriers){if(!ok(b.x0))continue;const mx=(b.x0+b.x1)/2,my=(b.y0+b.y1)/2;if(Math.abs(mx-P.x)<70&&Math.abs(my-P.y)<70)o.push(b)}}
 function speedUpd(dt){const P=W.player,v=P.veh,cin=!!(W.camDirector&&W.camDirector.cin),on=RS.speedFx.on&&v&&!v._dead&&(W.raceMode||P.mode==='car')&&!cin;
  const sp=on?Math.hypot(P.vx||0,P.vy||0):0,nit=on&&(v.nitroOn||v.boost>.5&&v.nitroOn!==false&&v.nitroOn)?1:0;SPV.sp=sp;SPV.t+=dt;
- if(sp>3){SPV.ux=P.vx/sp;SPV.uy=P.vy/sp}
+ if(sp>3){const C=W.cam,wx=P.vx/sp,wy=P.vy/sp;SPV.ux=C.cr*wx-C.sr*wy;SPV.uy=C.sr*wx+C.cr*wy} // KAMERA: skjermretning (roterer med kameraet)
  const sl=RS._slT>0?RS._sl:0;// W.fx.speedLines(k) fra kameraregissøren gir et ekstra løft
  SPV.k=E.damp(SPV.k,cl(sstep(20,42,sp)*(1+nit*.25),0,1.2),5,dt);
  SPV.kh=E.damp(SPV.kh,cl(Math.max(sstep(27,50,sp),(sl-.45)*.55)+nit*.75*sstep(8,25,sp),0,1.4),nit>SPV.nit?14:4,dt);
@@ -369,15 +371,15 @@ function speedUpd(dt){const P=W.player,v=P.veh,cin=!!(W.camDirector&&W.camDirect
   if(a>.05){const t=E.rt,n1=Math.sin(t*93.1)+Math.sin(t*151.7)*.6+(R()-.5)*.8,n2=Math.sin(t*87.3+2)+Math.sin(t*139.9+1)*.6+(R()-.5)*.8;E.sx+=a*n1*.6;E.sy+=a*n2*.6;E.sr+=a*.0009*Math.sin(t*71.3)}
   // haptikk på mobil: korte, svake pulser under nitro og over ~190 km/t (W.settings.vib===false slår av)
   if(E.vib&&!(W.settings&&W.settings.vib===false)){const hz=nit?3.6:sp>53?1.4:0;if(hz&&E.rt-(SPV.hT||0)>1/hz){SPV.hT=E.rt;E.vib(nit?14:8)}}}else SPV.vib=0}
-function carScr(v){return{x:(v.x-W.cam.x)*W.cam.z+E.W/2,y:(v.y-W.cam.y)*W.cam.z+E.H/2}}
+function carScr(v){return W.toScreen(v.x,v.y)}
 // bakkestriper (verdensfaste): veimerking, kantstein, asfaltflekker → streker langs farten
 function drawGroundStreaks(c,dt){const k=SPV.k*RS.speedFx.ground,P=W.player,v=P.veh;if(k<.03||!v){return}
  const q=spdQ(),N=Math.round(q.g*cl(k*1.2,.25,1)),z=W.cam.z,cx=W.cam.x,cy=W.cam.y,hw=E.W/2,hh=E.H/2,cs=carScr(v),vw=W.cam.view,mx=12;
  barNear(P);while(GP.length<N){const p={};gpSpawn(p,P,true);GP.push(p)}if(GP.length>N)GP.length=N;
- const tau=.09+.13*k,dx=P.vx*tau*z,dy=P.vy*tau*z,ln=Math.hypot(dx,dy);if(ln<2)return;
+ const tau=.09+.13*k,Cm=W.cam,dx=(Cm.cr*P.vx-Cm.sr*P.vy)*tau*z,dy=(Cm.sr*P.vx+Cm.cr*P.vy)*tau*z,ln=Math.hypot(dx,dy);if(ln<2)return;
  c.lineCap='round';c.globalCompositeOperation='source-over';
  for(const p of GP){p.age+=dt;if(p.x<vw.x0-mx-30||p.x>vw.x1+mx+30||p.y<vw.y0-mx-30||p.y>vw.y1+mx+30){gpSpawn(p,P,true);continue}
-  const sx=(p.x-cx)*z+hw,sy=(p.y-cy)*z+hh;if(sx<-ln-4||sx>E.W+ln+4||sy<-ln-4||sy>E.H+ln+4)continue;
+  const q0=W.toScreen(p.x,p.y),sx=q0.x,sy=q0.y;if(sx<-ln-4||sx>E.W+ln+4||sy<-ln-4||sy>E.H+ln+4)continue;
   const d=Math.hypot(sx-cs.x,sy-cs.y),aw=sstep(10,48,d),fa=Math.min(1,p.age/.12);if(aw<.02)continue;
   const base=p.t===1?.62:p.t===2?.6:p.t===4?.55:p.t===3?.34:.45;c.globalAlpha=Math.min(.85,k*base*aw*fa);
   c.strokeStyle=p.col||(p.t===1?'#ffd75a':p.t===3?'#000000':'#ffffff');c.lineWidth=p.lw*(.8+k*.6);
@@ -428,7 +430,7 @@ function drawTailStreaks(c){const dark=W.fx&&W.fx._dark?W.fx._dark():(SUN.night|
  c.save();c.globalCompositeOperation='lighter';c.lineCap='round';
  for(const v of W.racers){if(!v||v._dead||!v.body||!W.inView(v.x,v.y,15))continue;let vx=0,vy=0;try{const lv=v.body.getLinearVelocity();vx=lv.x;vy=lv.y}catch(_){continue}
   const sp=Math.hypot(vx,vy),k=sstep(14,40,sp);if(k<.05)continue;const a=v.a||0,co=Math.cos(a),si=Math.sin(a),len=v.len||4.4,wid=v.wid||1.9,L=sp*.16*z;
-  for(const sd of[-1,1]){const x=(v.x-co*len*.5-si*sd*wid*.36-cx)*z+hw,y=(v.y-si*len*.5+co*sd*wid*.36-cy)*z+hh,ex=x-vx/sp*L,ey=y-vy/sp*L;
+  const C=W.cam,svx=(C.cr*vx-C.sr*vy)/sp,svy=(C.sr*vx+C.cr*vy)/sp;for(const sd of[-1,1]){const q=W.toScreen(v.x-co*len*.5-si*sd*wid*.36,v.y-si*len*.5+co*sd*wid*.36),x=q.x,y=q.y,ex=x-svx*L,ey=y-svy*L;
    const g=c.createLinearGradient(x,y,ex,ey);g.addColorStop(0,'rgba(255,40,30,'+(.85*k*dark).toFixed(3)+')');g.addColorStop(1,'rgba(255,20,10,0)');c.strokeStyle=g;c.lineWidth=Math.max(1.2,.3*z);c.beginPath();c.moveTo(x,y);c.lineTo(ex,ey);c.stroke()}}
  c.restore()}
 // varmeflimmer bak eksosen: på 'høy' med WebGL forvrenges bildet i skyggeleggeren; ellers bølgende lys/mørke striper (billig «flimmer»)
@@ -447,7 +449,7 @@ function drawHeatFake(c){if(!HEAT.length||glActive)return;if(!heatSpr)heatSpr=mk
   c.globalCompositeOperation='overlay';c.globalAlpha=.16*Math.min(1,h.k);c.scale(1,-1);c.drawImage(heatSpr,-L*.1+ph*.2,-Wd/2,L,Wd);c.restore()}
  c.restore()}
 RS._heatU=function(){// til WebGL: opptil 3 kilder i uv (y opp), radius i uv-x og styrke
- const o=[];if(!HEAT.length)return o;const z=W.cam.z;for(const h of HEAT){const sx=((h.x-W.cam.x)*z+E.W/2)/E.W,sy=((h.y-W.cam.y)*z+E.H/2)/E.H;o.push([sx,1-sy,h.r*z*1.3/E.W,h.k])}return o};
+ const o=[];if(!HEAT.length)return o;const z=W.cam.z;for(const h of HEAT){const q=W.toScreen(h.x,h.y),sx=q.x/E.W,sy=q.y/E.H;o.push([sx,1-sy,h.r*z*1.3/E.W,h.k])}return o};
 // nitro: blå/hvite skimrende kanter (lette streker langs skjermkantene; vignetten i post2D gir glorien)
 const NE=[];for(let i=0;i<22;i++)NE.push({p:R(),s:.6+R()*.9,l:.06+R()*.16,e:i&3,w:1.5+R()*2.5,c:R()<.5});
 // nitroglød: forhåndstegnet i full oppløsning (én gang per størrelse) og tegnet 1:1 bare i kantbåndene; erstatter den gamle blå fullVig-vignetten
@@ -527,7 +529,7 @@ let lampL=[];let bandSpr=null;
 function mkBand(){const w=32,h=8,cv=mk(w,h),x=cv.getContext('2d'),g=x.createLinearGradient(0,0,w,0);g.addColorStop(0,'rgba(255,255,255,0)');g.addColorStop(.5,'rgba(255,255,255,1)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,w,h);return cv}
 function drawCarSweeps(c){const dark=W.fx&&W.fx._dark?W.fx._dark():(SUN.night||0);if(dark<.3||!W.racers||!RS.speedFx.goose)return;const L=W.lights;lampL.length=0;
  for(let i=0;i<L.length;i++){const l=L[i];if(l.cone||!(l.r>=5)||!ok(l.x))continue;if(!W.inView(l.x,l.y,l.r))continue;lampL.push(l)}if(!lampL.length)return;if(!bandSpr)bandSpr=mkBand();
- const K=W.PERS,CX=W.cam.x,CY=W.cam.y,z=W.cam.z;c.save();c.setTransform(E.dpr,0,0,E.dpr,0,0);c.translate(E.W/2+E.sx,E.H/2+E.sy);c.rotate(E.sr);c.translate(-E.W/2,-E.H/2);c.translate(E.W/2,E.H/2);c.scale(z,z);c.translate(-CX,-CY);
+ const K=W.PERS,CX=W.cam.x,CY=W.cam.y,z=W.cam.z;c.save();W.camApply(c,z);
  c.globalCompositeOperation='lighter';const B=c.getTransform();let n=0;
  for(const v of W.racers){if(!v||v._dead||!ok(v.x)||!W.inView(v.x,v.y,4))continue;if(++n>10)break;const a=v.a||0,co=Math.cos(a),si=Math.sin(a),len=v.len||4.4,wid=v.wid||1.9,hh=(v.h||1.45)*.85+(v.z||0);
   const rx=v.x+(v.x-CX)*hh*K,ry=v.y+(v.y-CY)*hh*K;
