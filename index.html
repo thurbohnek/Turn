@@ -708,6 +708,7 @@ W.camDirector={active:false,z:10,x:0,y:0,lx:0,ly:0,pz:1,pzT:0,pzD:0,pzA:1,focusE
   const C=this.cin,fol=this.followOn();let tgt=-Math.PI/2,car=false,maxW=3.4;
   if(fol&&pv&&pv.body&&!(C&&(C.name==='menu'||C.name==='podium'||C.name==='pan'))){
    if(C&&C.name==='finish'){tgt=this.th}
+   else if(this.roadOn()){const rt=this.roadTgt(pv,sp);car=true;tgt=rt==null?this.th:rt}
    else{const nose=pv.a||0;car=true;let yaw=0;try{yaw=pv.body.getAngularVelocity()}catch(_){}
     const fwd=vx*Math.cos(nose)+vy*Math.sin(nose);tgt=nose;
     if(sp>1.5&&fwd>-.5){const vel=Math.atan2(vy,vx),sl=E.angDiff(vel,nose),wn=Math.abs(sl)>1.1?0:(this.noseW==null?.3:this.noseW)*E.clamp(1.6-Math.abs(sl),0,1),
@@ -723,6 +724,17 @@ W.camDirector={active:false,z:10,x:0,y:0,lx:0,ly:0,pz:1,pzT:0,pzD:0,pzA:1,focusE
  // «magnet» mot nærmeste 90°-steg (byens gater går nord–sør/øst–vest): innenfor ±0,6° står bildet nøyaktig rett (raske, akseparallelle fyll og blits i Skia),
  // og glir kontinuerlig over til fri rotasjon ved ±2,5° – ingen hopp. W.camDirector.snap=false slår av.
  snapR(r){if(this.snap===false)return r;const q=Math.PI/2,k=Math.round(r/q),d=r-k*q,a=Math.abs(d),A0=.6*Math.PI/180,A1=2.5*Math.PI/180;if(a>=A1)return r;if(a<=A0)return k*q;const u=(a-A0)/(A1-A0),w=1-u*u*(3-2*u);return k*q+d*(1-w)},
+ /* KAMERA (Ørjan 24.12: «Kamera må følge veien ikke bilen»): i løp orienteres kameraet etter banen, ikke bilens nese/fart.
+    Mål = vektet snitt av banetangenten fra spillerens punkt og ~1,2 s kjøring fram (25–95 m, avtagende vekt) – glatter S-kurver og gir tidlig innsving.
+    Bilen kan stå på skrå, sladde og vingle uten at bildet roterer; feil vei/spinn/langt ute: banens retning holdes. W.camDirector.road=false → gammel bilfølging. */
+ roadOn(){const T=W.track;return this.road!==false&&!!(T&&T.line&&T.line.length>4)},
+ roadIdx(pv){const T=W.track,L=T.line,n=L.length,rp=W.race&&W.race.player;let i=rp&&rp.veh===pv&&rp.idx>=0&&rp.idx<n?rp.idx:-1;
+  if(i<0){let bd=1e18,s0=this._ri==null?0:this._ri-40,s1=this._ri==null?n:this._ri+40;if(this._ri==null){s0=0;s1=n}for(let k=s0;k<s1;k++){const kk=T.closed?((k%n)+n)%n:Math.max(0,Math.min(n-1,k)),p=L[kk],d=(p.x-pv.x)**2+(p.y-pv.y)**2;if(d<bd){bd=d;i=kk}}}
+  this._ri=i;return i},
+ roadTgt(pv,sp){const T=W.track,L=T.line,n=L.length,i=this.roadIdx(pv);if(i<0)return null;const D=E.clamp(sp*1.2,25,95);let ax=0,ay=0,d=0,k=i,prev=L[i];
+  for(let q=0;q<80&&d<=D;q++){const p=L[k],w=1-.65*d/D;ax+=Math.cos(p.a||0)*w;ay+=Math.sin(p.a||0)*w;let nk=k+1;if(nk>=n){if(!T.closed)break;nk=0}const np=L[nk];d+=Math.hypot(np.x-p.x,np.y-p.y)||3;k=nk;prev=p}
+  this._roadOff=null;{const p=L[i];this._roadOff=[pv.x-p.x,pv.y-p.y]}
+  return ax||ay?Math.atan2(ay,ax):null},
  // kamerarykk: bilen glipper litt fram på skjermen ved kraftig gass fra lav fart / nitro og fjærer tilbake (px langs skjermens loddakse, − = opp)
  kickUp(v){this.kv=(this.kv||0)-v*Math.min(1,E.H/780)},
  update(rdt){const P=W.player,pv=P.veh;
@@ -750,7 +762,9 @@ W.camDirector={active:false,z:10,x:0,y:0,lx:0,ly:0,pz:1,pzT:0,pzD:0,pzA:1,focusE
    // Sideveis: henger kameraet etter i en sving, skyves bilen litt mot yttersida så man ser inn i svingen.
    kb=E.clamp((sp-3)/14,0,1);cyT=Math.min(fy1-(land?18:6),E.H*(land?.70+.14*kb:.60+.06*kb));const svx=sp>1?(rc*vx-rs*vy)/sp:0;
    // sideforskyvning høyst ±15 % av bredden (lederen 24.12: bilen gled inn over rattet); rotasjonen tar igjen raskere (ffK 0,85)
-   cxT=fcx-E.clamp((this.om||0)*.3+svx*.4,-.15,.15)*E.W*kb;cxT=E.clamp(cxT,fx0+36,Sf.cx1!=null?Math.max(fcx,Sf.cx1):fx1-36);
+   if(this.roadOn()&&this._roadOff){// veifølging: bilen ligger til siden når den er ute av linja (veien står rolig); høyst ±20 % av bredden
+    const o=this._roadOff,zz=this.z||4,sx2=(rc*o[0]-rs*o[1])*zz;cxT=fcx+E.clamp(sx2*.75,-.2*E.W,.2*E.W)}
+   else cxT=fcx-E.clamp((this.om||0)*.3+svx*.4,-.15,.15)*E.W*kb;cxT=E.clamp(cxT,fx0+36,Sf.cx1!=null?Math.max(fcx,Sf.cx1):fx1-36);
    // aldri over kontrollene: bilen (± 16 px) holdes over toppen av ratt-/styreknapp-/høyreknappsonene den ellers ville overlappe
    {const hb=Math.max(16,((pv.car&&pv.car.len)||pv.len||4.2)*(this.z||4)*.5+4),zs=[],G=W.wheelGeom&&W.wheelGeom();if(G)zs.push([G.cx-G.R-12,G.cx+G.R+12,G.cy-G.R-12]);if(W.steerBtnRects){const B=W.steerBtnRects();zs.push([B.l.x-6,B.r.x+B.r.w+6,B.l.y-8])}
     const CR=W.ctrlRects();for(const k in CR){const r=CR[k];zs.push([r.x-6,r.x+r.w+6,r.y-8])}

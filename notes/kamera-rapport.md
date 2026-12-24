@@ -68,3 +68,11 @@
 | ring liggende | 172–404 (20–48 %) | 220–328 (56–84 %) | 0 |
 
   Liggende: feltets midte er x ≈ 298 (knappene tar høyre side). Bilen løftes (y ned mot 56 %) i lav fart nær rattet, fordi den da er stor (zoomet inn).
+
+## Veifølging 24.12 (Ørjan: «Kamera må følge veien ikke bilen»)
+- I løp orienteres følgekameraet etter banen: vektet snitt av banetangenten (`W.track.line[].a`) fra spillerens punkt (`W.race.player.idx`, ellers eget søk) og 25–95 m fram (≈1,2 s, avtagende vekt). Samme fjær/tak som før, framkobling av banens svingrate. Bilen kan stå på skrå, sladde og vingle uten at bildet roterer; feil vei/spinn/langt ute holder banens retning. Gjelder bane, sprint og drift (alle bruker `T.line`); byen uendret. `W.camDirector.road=false` gir gammel bilfølging. 90°-magneten virker (rette strekk står nøyaktig rett).
+- Sideplassering: bilens avstand fra banelinja vises (75 %), høyst ±20 % av bredden; aldri over ratt/knapper (samme sperre som før).
+- Slalåm på rett strekke (Elvekaia, A/D hvert 0,45 s, `tools/t_kamera_vei.py`): kamerarotasjon snitt 34,5 °/s, p95 94, maks 141 (bilfølging) → **0 / 0 / 0 °/s** (veifølging); bilen står i snitt 7° på skrå på skjermen.
+- Gjennom en kjøring (`t_kamera_pos.py`): stående x 158–212 (41–54 %), y 515 (66 %); liggende x 267–311, y 328; 0 overlapp med ratt/knapper; rotasjon snitt 7–10 °/s, maks 40–55 °/s (i svinger).
+- fps (medium, pek-bot, index.html → veifølging, to runder): sentrum dag 48,8/53,6 → 53,7/53,7; storby natt 46,2/48,6 → 44,2/51,9 (last ~1,7). Ingen konsollfeil.
+- Bilder: `shots/kamera_vei_{sving,sladd,natt,liggende}.png`, `kamera_vei_slalam_{bil,vei}_390.png`.
